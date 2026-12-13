@@ -1,23 +1,41 @@
 import { useState } from 'react';
+import { Download, Eye, EyeOff, FileUp, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { MODELS } from '../ai';
 import { PACE_LABEL, type Pace } from '../types';
+import { twd } from '../cost';
+import { saveFile } from '../maps';
+
+const MODEL_SHORT: Record<string, string> = {
+  'claude-opus-5-5': 'Opus 5.5',
+  'claude-sonnet-5-5': 'Sonnet 5.5',
+  'claude-haiku-5-5': 'Haiku 5.5',
+};
 
 export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => void }) {
-  const { settings, setSettings, trip, setTrip, importAll, reset } = useStore();
+  const { settings, setSettings, trip, setTrip, importAll, reset, usage, clearUsage } = useStore();
   const [show, setShow] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirm, setConfirm] = useState<'reset' | 'usage' | null>(null);
+  const rate = settings.usdTwd;
 
-  const exportJson = () => {
-    const { trip, articles, spots } = useStore.getState();
-    const blob = new Blob([JSON.stringify({ app: 'trip-planner', version: 1, trip, articles, spots }, null, 2)], {
-      type: 'application/json',
-    });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${trip.name || 'trip'}-${new Date().toLocaleDateString('sv')}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  const total = usage.reduce((t, u) => t + u.usd, 0);
+  const now = new Date();
+  const month = usage.filter((u) => {
+    const d = new Date(u.at);
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  });
+  const monthUsd = month.reduce((t, u) => t + u.usd, 0);
+  const byKind = (k: 'extract' | 'nearby') => usage.filter((u) => u.kind === k);
+  const extractRuns = new Set(byKind('extract').map((u) => u.articleId)).size;
+  const recent = [...usage].reverse().slice(0, 15);
+
+  const exportJson = async () => {
+    const { trip, articles, spots, usage } = useStore.getState();
+    await saveFile(
+      `${trip.name || 'trip'}-${new Date().toLocaleDateString('sv')}.json`,
+      JSON.stringify({ app: 'trip-planner', version: 1, trip, articles, spots, usage }, null, 2),
+      'application/json',
+    );
   };
 
   const importJson = async (f: File) => {
@@ -33,105 +51,190 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
 
   return (
     <section className="view settings">
-      <h2>旅行設定</h2>
-      <div className="grid">
-        <label>
-          旅行名稱
-          <input value={trip.name} onChange={(e) => setTrip({ name: e.target.value })} />
-        </label>
-        <label>
-          出發日期（還沒決定可以先空著）
-          <input type="date" value={trip.startDate} onChange={(e) => setTrip({ startDate: e.target.value })} />
-        </label>
-        <label>
-          天數
-          <input type="number" min={1} max={30} value={trip.days} onChange={(e) => setTrip({ days: Math.max(1, Number(e.target.value) || 1) })} />
-        </label>
-        <label>
-          旅行節奏
-          <select value={trip.pace} onChange={(e) => setTrip({ pace: e.target.value as Pace })}>
-            {(Object.keys(PACE_LABEL) as Pace[]).map((p) => (
-              <option key={p} value={p}>
-                {PACE_LABEL[p]}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <h2>Claude API</h2>
-      <p className="hint">
-        萃取景點和周邊推薦會呼叫 Claude API，費用由你的帳號支付；一篇文章約台幣 1~5 元。到{' '}
-        <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">
-          Claude Console
-        </a>{' '}
-        建立金鑰。金鑰只存在這台裝置的瀏覽器裡，不要把載入金鑰的網址或裝置借給別人。
-      </p>
-      <div className="grid">
-        <label>
-          API 金鑰
-          <span className="row">
-            <input
-              type={show ? 'text' : 'password'}
-              autoComplete="off"
-              placeholder="sk-ant-..."
-              value={settings.apiKey}
-              onChange={(e) => setSettings({ apiKey: e.target.value.trim() })}
-            />
-            <button type="button" onClick={() => setShow(!show)}>
-              {show ? '隱藏' : '顯示'}
-            </button>
-          </span>
-        </label>
-        <label>
-          模型
-          <select value={settings.model} onChange={(e) => setSettings({ model: e.target.value })}>
-            {MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <h2>讀取連結</h2>
-      <label className="check">
-        <input type="checkbox" checked={settings.useJina} onChange={(e) => setSettings({ useJina: e.target.checked })} />
-        <span>
-          先用 Jina Reader 讀取網頁（免費、較快、也較能讀到 Dcard）。文章網址會送到 r.jina.ai 這個第三方服務；關閉後改由 Claude 自己讀，費用稍高、成功率較低。
-        </span>
-      </label>
-
-      <h2>資料</h2>
-      <p className="hint">資料存在這台裝置的瀏覽器裡。換手機或清除瀏覽器前，記得先匯出備份。</p>
-      <div className="row">
-        <button onClick={exportJson}>匯出備份</button>
-        <label className="btn">
-          匯入備份
-          <input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
-        </label>
-        {confirmReset ? (
-          <>
-            <button
-              className="danger"
-              onClick={() => {
-                reset();
-                setConfirmReset(false);
-                toast('已清除所有文章和景點');
-              }}
-            >
-              確定清除
-            </button>
-            <button className="ghost" onClick={() => setConfirmReset(false)}>
-              取消
-            </button>
-          </>
-        ) : (
-          <button className="ghost" onClick={() => setConfirmReset(true)}>
-            清除所有資料
-          </button>
+      <div className="panel">
+        <h2>AI 花費</h2>
+        <div className="fare">
+          <div>
+            <span>累計</span>
+            <b>{twd(total, rate)}</b>
+            <small>US${total.toFixed(3)}</small>
+          </div>
+          <div>
+            <span>本月</span>
+            <b>{twd(monthUsd, rate)}</b>
+            <small>{month.length} 次呼叫</small>
+          </div>
+          <div>
+            <span>平均每篇文章</span>
+            <b>{extractRuns ? twd(byKind('extract').reduce((t, u) => t + u.usd, 0) / extractRuns, rate) : '—'}</b>
+            <small>{extractRuns} 篇</small>
+          </div>
+        </div>
+        {recent.length > 0 && (
+          <table className="ledger">
+            <thead>
+              <tr>
+                <th>時間</th>
+                <th>項目</th>
+                <th>模型</th>
+                <th>花費</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map((u) => (
+                <tr key={u.id}>
+                  <td>{new Date(u.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                  <td className="lbl">{u.label}</td>
+                  <td>{MODEL_SHORT[u.model] ?? u.model}</td>
+                  <td className="num">{twd(u.usd, rate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
+        <p className="hint">
+          依每次回應的實際 token 用量和官方定價換算，跟帳單可能有幾毛錢的差異；以{' '}
+          <a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">
+            Claude Console 帳單
+          </a>{' '}
+          為準。網頁讀取（Jina Reader）免費。
+        </p>
+        <div className="row">
+          <label className="inline">
+            匯率 1 美元 =
+            <input type="number" min={1} step={0.1} inputMode="decimal" value={rate} onChange={(e) => setSettings({ usdTwd: Number(e.target.value) || 32 })} />
+            台幣
+          </label>
+          {usage.length > 0 &&
+            (confirm === 'usage' ? (
+              <>
+                <button
+                  className="danger"
+                  onClick={() => {
+                    clearUsage();
+                    setConfirm(null);
+                  }}
+                >
+                  確定清除紀錄
+                </button>
+                <button className="ghost" onClick={() => setConfirm(null)}>
+                  取消
+                </button>
+              </>
+            ) : (
+              <button className="ghost" onClick={() => setConfirm('usage')}>
+                清除花費紀錄
+              </button>
+            ))}
+        </div>
+      </div>
+
+      <div className="panel">
+        <h2>旅行</h2>
+        <div className="grid">
+          <label>
+            旅行名稱
+            <input value={trip.name} onChange={(e) => setTrip({ name: e.target.value })} />
+          </label>
+          <label>
+            出發日期（還沒決定可以空著）
+            <input type="date" value={trip.startDate} onChange={(e) => setTrip({ startDate: e.target.value })} />
+          </label>
+          <label>
+            天數
+            <input type="number" min={1} max={30} value={trip.days} onChange={(e) => setTrip({ days: Math.max(1, Number(e.target.value) || 1) })} />
+          </label>
+          <label>
+            旅行節奏
+            <select value={trip.pace} onChange={(e) => setTrip({ pace: e.target.value as Pace })}>
+              {(Object.keys(PACE_LABEL) as Pace[]).map((p) => (
+                <option key={p} value={p}>
+                  {PACE_LABEL[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div className="panel">
+        <h2>Claude API</h2>
+        <p className="hint">
+          到{' '}
+          <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">
+            Claude Console
+          </a>{' '}
+          建立金鑰。金鑰只存在這台裝置的瀏覽器裡。
+        </p>
+        <div className="grid">
+          <label>
+            API 金鑰
+            <span className="row nowrap">
+              <input
+                type={show ? 'text' : 'password'}
+                autoComplete="off"
+                placeholder="sk-ant-..."
+                value={settings.apiKey}
+                onChange={(e) => setSettings({ apiKey: e.target.value.trim() })}
+              />
+              <button type="button" className="icon" aria-label={show ? '隱藏金鑰' : '顯示金鑰'} onClick={() => setShow(!show)}>
+                {show ? <EyeOff /> : <Eye />}
+              </button>
+            </span>
+          </label>
+          <label>
+            模型
+            <select value={settings.model} onChange={(e) => setSettings({ model: e.target.value })}>
+              {MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={settings.useJina} onChange={(e) => setSettings({ useJina: e.target.checked })} />
+          <span>先用 Jina Reader 讀取連結（免費，較能讀到 Dcard）。文章網址會送到 r.jina.ai；關閉後改由 Claude 自己讀，費用稍高。</span>
+        </label>
+      </div>
+
+      <div className="panel">
+        <h2>資料</h2>
+        <p className="hint">資料存在這台裝置的瀏覽器裡。換手機或清除瀏覽器前，先匯出備份。</p>
+        <div className="row">
+          <button onClick={exportJson}>
+            <Download aria-hidden />
+            匯出備份
+          </button>
+          <label className="btn">
+            <FileUp aria-hidden />
+            匯入備份
+            <input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+          </label>
+          {confirm === 'reset' ? (
+            <>
+              <button
+                className="danger"
+                onClick={() => {
+                  reset();
+                  setConfirm(null);
+                  toast('已清除所有文章和景點');
+                }}
+              >
+                確定清除
+              </button>
+              <button className="ghost" onClick={() => setConfirm(null)}>
+                取消
+              </button>
+            </>
+          ) : (
+            <button className="ghost" onClick={() => setConfirm('reset')}>
+              <Trash2 aria-hidden />
+              清除所有文章和景點
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );

@@ -1,35 +1,42 @@
+import { CalendarOff, Clock, Footprints, MapPin, Navigation, Sunrise, Ticket } from 'lucide-react';
 import type { Article, Spot } from '../types';
-import { googleMapsUrl } from '../geo';
+import { gmNavigate, gmPlace } from '../maps';
+
+export function stayText(min: number) {
+  return min >= 60 ? `${Math.round((min / 60) * 10) / 10} 小時` : `${min} 分鐘`;
+}
 
 export function Facts({ s }: { s: Spot }) {
-  const stay = s.stayMinutes >= 60 ? `${Math.round((s.stayMinutes / 60) * 10) / 10} 小時` : `${s.stayMinutes} 分鐘`;
   return (
     <ul className="facts">
       <li>
-        <span>停留</span>約 {stay}
+        <Clock aria-hidden />
+        <span>停留約 {stayText(s.stayMinutes)}</span>
       </li>
       {s.reservation && (
         <li className="warn">
-          <span>預約</span>
-          {s.reservation}
+          <Ticket aria-hidden />
+          <span>{s.reservation}</span>
         </li>
       )}
       {s.closedDays && (
         <li className="warn">
-          <span>公休</span>
-          {s.closedDays}
+          <CalendarOff aria-hidden />
+          <span>{s.closedDays}</span>
         </li>
       )}
       {s.bestTime && (
         <li>
-          <span>建議</span>
-          {s.bestTime}
+          <Sunrise aria-hidden />
+          <span>{s.bestTime}</span>
         </li>
       )}
       {s.nearOf && (
         <li>
-          <span>周邊</span>
-          {s.nearOf} 附近{s.walkMinutes ? `，約 ${s.walkMinutes} 分鐘` : ''}
+          <Footprints aria-hidden />
+          <span>
+            {s.nearOf} 附近{s.walkMinutes ? `，約 ${s.walkMinutes} 分鐘` : ''}
+          </span>
         </li>
       )}
     </ul>
@@ -43,18 +50,27 @@ export function Quotes({ s, articles }: { s: Spot; articles: Article[] }) {
     <div className="quotes">
       {s.mentions.map((m, i) => (
         <blockquote key={i}>
-          「{m.quote}」<cite>— {title(m.articleId)}</cite>
+          <p>{m.quote}</p>
+          <cite>{title(m.articleId)}</cite>
         </blockquote>
       ))}
     </div>
   );
 }
 
-export function MapLink({ s }: { s: Spot }) {
+/** 在 Google 地圖開啟、從目前位置搭車導航 */
+export function MapActions({ s }: { s: Spot }) {
   return (
-    <a className="maplink" href={googleMapsUrl(s)} target="_blank" rel="noopener">
-      Google 地圖
-    </a>
+    <div className="gm">
+      <a className="btn" href={gmPlace(s)} target="_blank" rel="noopener">
+        <MapPin aria-hidden />
+        Google 地圖
+      </a>
+      <a className="btn" href={gmNavigate(s, 'transit')} target="_blank" rel="noopener">
+        <Navigation aria-hidden />
+        導航
+      </a>
+    </div>
   );
 }
 

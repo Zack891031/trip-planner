@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Article, Settings, Spot, Status, Trip } from './types';
+import type { UsageEntry } from './cost';
 import { distanceKm, normalizeName } from './geo';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -21,6 +22,9 @@ interface State {
   articles: Article[];
   spots: Spot[];
   history: { id: string; prev: Status }[];
+  usage: UsageEntry[];
+  addUsage: (u: Omit<UsageEntry, 'id' | 'at'>) => void;
+  clearUsage: () => void;
 
   setTrip: (t: Partial<Trip>) => void;
   setSettings: (s: Partial<Settings>) => void;
@@ -43,10 +47,21 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       trip: defaultTrip,
-      settings: { apiKey: '', model: 'claude-opus-5-5', useJina: true },
+      settings: { apiKey: '', model: 'claude-opus-5-5', useJina: true, usdTwd: 32 },
       articles: [],
       spots: [],
       history: [],
+      usage: [],
+
+      addUsage: (u) => {
+        set({ usage: [...get().usage, { ...u, id: uid(), at: Date.now() }] });
+        if (u.articleId) {
+          set({
+            articles: get().articles.map((a) => (a.id === u.articleId ? { ...a, costUsd: (a.costUsd ?? 0) + u.usd } : a)),
+          });
+        }
+      },
+      clearUsage: () => set({ usage: [], articles: get().articles.map((a) => ({ ...a, costUsd: undefined })) }),
 
       setTrip: (t) => set({ trip: { ...get().trip, ...t } }),
       setSettings: (s) => set({ settings: { ...get().settings, ...s } }),
@@ -119,7 +134,7 @@ export const useStore = create<State>()(
     {
       name: 'trip-planner-v1',
       version: 1,
-      partialize: (s) => ({ trip: s.trip, settings: s.settings, articles: s.articles, spots: s.spots }),
+      partialize: (s) => ({ trip: s.trip, settings: s.settings, articles: s.articles, spots: s.spots, usage: s.usage }),
       // 舊版設定沒有 useJina，補上預設值
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;

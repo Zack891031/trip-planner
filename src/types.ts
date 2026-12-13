@@ -47,6 +47,8 @@ export interface Article {
   /** 網址是由哪個方式讀到的 */
   fetchedBy?: 'jina' | 'claude';
   imageCount?: number;
+  /** 這篇文章累計的 AI 花費（美元，含重試） */
+  costUsd?: number;
   addedAt: number;
   extractedAt?: number;
   spotCount?: number;
@@ -65,6 +67,8 @@ export interface Settings {
   model: string;
   /** 用 Jina Reader 讀取網址（會把文章網址送到 r.jina.ai） */
   useJina: boolean;
+  /** 美元兌台幣匯率 */
+  usdTwd: number;
 }
 
 export const STATUS_LABEL: Record<Status, string> = {

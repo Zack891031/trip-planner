@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, CircleHelp, Undo2, X } from 'lucide-react';
 import { useStore } from '../store';
 import type { Status } from '../types';
-import { Facts, MapLink, Quotes, mentionCount } from '../components/SpotInfo';
+import { Facts, MapActions, Quotes, mentionCount } from '../components/SpotInfo';
 
-export function Triage({ goList }: { goList: () => void }) {
+export function Triage({ goList, goArticles }: { goList: () => void; goArticles: () => void }) {
   const { spots, articles, setStatus, undo, history } = useStore();
   const queue = spots
     .filter((s) => s.status === 'unsorted')
@@ -36,20 +37,32 @@ export function Triage({ goList }: { goList: () => void }) {
     const maybe = spots.filter((s) => s.status === 'maybe').length;
     return (
       <section className="view triage">
-        <div className="empty">
+        <div className="terminal">
           {spots.length === 0 ? (
-            <p>還沒有景點，先到「文章」貼上旅遊文章吧。</p>
+            <>
+              <h2>還沒有景點</h2>
+              <p>先加入一篇旅遊文章，AI 會把裡面的景點排成卡片給你分類。</p>
+              <button className="primary" onClick={goArticles}>
+                加入文章
+              </button>
+            </>
           ) : (
             <>
-              <h2>全部分類完成</h2>
-              <p>
-                必去 <b className="c-must">{must}</b> 個、可去 <b className="c-maybe">{maybe}</b> 個。
+              <h2>全部分好了</h2>
+              <p className="tally">
+                <span className="c-must">必去 {must}</span>
+                <span className="c-maybe">可去 {maybe}</span>
               </p>
               <div className="row center">
                 <button className="primary" onClick={goList}>
-                  看清單並找周邊推薦
+                  看清單、找周邊推薦
                 </button>
-                {history.length > 0 && <button onClick={undo}>復原上一個</button>}
+                {history.length > 0 && (
+                  <button onClick={undo}>
+                    <Undo2 aria-hidden />
+                    復原上一個
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -59,70 +72,91 @@ export function Triage({ goList }: { goList: () => void }) {
   }
 
   const n = mentionCount(cur);
-  const hint = dx > 60 ? 'must' : dx < -60 ? 'skip' : null;
+  const lean = dx > 60 ? 'must' : dx < -60 ? 'skip' : null;
 
   return (
     <section className="view triage">
-      <div className="progress">
-        <div style={{ width: `${(done / spots.length) * 100}%` }} />
+      <div className="sign-wrap">
+        <article
+          className={`sign${lean ? ' lean-' + lean : ''}`}
+          style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 30}deg)` : undefined }}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('a,button')) return;
+            start.current = { x: e.clientX, y: e.clientY };
+          }}
+          onPointerMove={(e) => {
+            if (!start.current) return;
+            const d = e.clientX - start.current.x;
+            if (Math.abs(d) > 8 && Math.abs(d) > Math.abs(e.clientY - start.current.y)) setDx(d);
+          }}
+          onPointerUp={() => {
+            start.current = null;
+            if (dx > 100) decide('must');
+            else if (dx < -100) decide('skip');
+            else setDx(0);
+          }}
+          onPointerCancel={() => {
+            start.current = null;
+            setDx(0);
+          }}
+        >
+          <header className="sign-head">
+            <span className="cat">{cur.category}</span>
+            <span className="where">
+              {cur.city} {cur.area}
+            </span>
+            {n > 1 && <span className="hot">{n} 篇推薦</span>}
+            {cur.source === 'nearby' && <span className="hot ai">周邊推薦</span>}
+          </header>
+          <h2 className="sign-name">{cur.nameZh}</h2>
+          <div className="sign-ja" lang="ja">
+            {cur.nameJa}
+          </div>
+          {/* 站名牌的路線帶：左右兩端是「上一站 / 下一站」，也就是滑動方向 */}
+          <div className="band" aria-hidden>
+            <span className="num">
+              {done + 1}
+              <small>/{spots.length}</small>
+            </span>
+          </div>
+          <div className="ends" aria-hidden>
+            <span>
+              <ChevronLeft />
+              不去
+            </span>
+            <span>
+              必去
+              <ChevronRight />
+            </span>
+          </div>
+          <div className="sign-body">
+            <p className="summary">{cur.summary}</p>
+            <Facts s={cur} />
+            <Quotes s={cur} articles={articles} />
+            <MapActions s={cur} />
+          </div>
+        </article>
       </div>
-      <p className="left">
-        還剩 {queue.length} 個 · 已分類 {done} 個
-      </p>
-      <article
-        className={`card${hint ? ' hint-' + hint : ''}`}
-        style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 25}deg)` : undefined }}
-        onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest('a,button')) return;
-          start.current = { x: e.clientX, y: e.clientY };
-        }}
-        onPointerMove={(e) => {
-          if (!start.current) return;
-          const d = e.clientX - start.current.x;
-          if (Math.abs(d) > 8 && Math.abs(d) > Math.abs(e.clientY - start.current.y)) setDx(d);
-        }}
-        onPointerUp={() => {
-          start.current = null;
-          if (dx > 100) decide('must');
-          else if (dx < -100) decide('skip');
-          else setDx(0);
-        }}
-        onPointerCancel={() => {
-          start.current = null;
-          setDx(0);
-        }}
-      >
-        <div className="card-top">
-          <span className="cat">{cur.category}</span>
-          <span className="where">
-            {cur.city} · {cur.area}
-          </span>
-          {n > 1 && <span className="hot">{n} 篇文章推薦</span>}
-          {cur.source === 'nearby' && <span className="hot ai">AI 周邊推薦</span>}
-        </div>
-        <h2>{cur.nameZh}</h2>
-        <div className="ja">{cur.nameJa}</div>
-        <p className="summary">{cur.summary}</p>
-        <Facts s={cur} />
-        <Quotes s={cur} articles={articles} />
-        <MapLink s={cur} />
-      </article>
 
       <div className="decide">
         <button className="d-skip" onClick={() => decide('skip')}>
+          <X aria-hidden />
           不去
         </button>
         <button className="d-maybe" onClick={() => decide('maybe')}>
+          <CircleHelp aria-hidden />
           可去
         </button>
         <button className="d-must" onClick={() => decide('must')}>
+          <Check aria-hidden />
           必去
         </button>
       </div>
       <p className="keys">
-        左右滑動卡片，或用鍵盤 ← 不去 · ↓ 可去 · → 必去
+        左右滑動卡片也可以；鍵盤用 ← ↓ →
         {history.length > 0 && (
           <button className="link" onClick={undo}>
+            <Undo2 aria-hidden />
             復原
           </button>
         )}

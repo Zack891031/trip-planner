@@ -3,6 +3,10 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { BetaContentBlockParam, BetaMessageParam, BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { z } from 'zod';
 import { CATEGORIES, type Spot } from './types';
+import { usdOf, type Usage } from './cost';
+
+/** 每次 API 回應都回報用量（失敗的請求也照樣計費） */
+export type OnUsage = (u: { model: string; input: number; output: number; usd: number }) => void;
 
 export const MODELS = [
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5（最準，預設）' },
@@ -71,7 +75,8 @@ async function runParsed<T>(
   system: string,
   userContent: string | BetaContentBlockParam[],
   format: ReturnType<typeof betaZodOutputFormat<z.ZodType<T>>>,
-  tools?: BetaToolUnion[],
+  tools: BetaToolUnion[] | undefined,
+  onUsage: OnUsage,
 ): Promise<T> {
   const c = client(apiKey);
   const messages: BetaMessageParam[] = [{ role: 'user', content: userContent }];
@@ -87,6 +92,13 @@ async function runParsed<T>(
       ...(model.startsWith('claude-haiku')
         ? {}
         : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
+    });
+    const u = res.usage as Usage;
+    onUsage({
+      model: res.model,
+      input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+      output: u.output_tokens,
+      usd: usdOf(u, res.model, model),
     });
     if (res.stop_reason === 'pause_turn') {
       messages.push({ role: 'assistant', content: res.content });
@@ -118,6 +130,7 @@ export async function extractSpots(opts: {
   /** 沒有文字時，讓 Claude 自己用 web_fetch 讀網址 */
   fetchUrl?: boolean;
   existing: Pick<Spot, 'nameZh' | 'nameJa'>[];
+  onUsage: OnUsage;
 }): Promise<{ title: string; spots: ExtractedSpot[] }> {
   const existing = opts.existing.length
     ? opts.existing.map((s) => `- ${s.nameZh}（${s.nameJa}）`).join('\n')
@@ -141,7 +154,7 @@ export async function extractSpots(opts: {
     throw new Error('沒有可以讀的內容');
   }
 
-  const out = await runParsed(opts.apiKey, opts.model, EXTRACT_SYSTEM, content, betaZodOutputFormat(ExtractOut), tools);
+  const out = await runParsed(opts.apiKey, opts.model, EXTRACT_SYSTEM, content, betaZodOutputFormat(ExtractOut), tools, opts.onUsage);
   return {
     title: out.articleTitle,
     spots: out.spots.map(({ quote, ...s }) => ({
@@ -158,6 +171,7 @@ export async function suggestNearby(opts: {
   must: Pick<Spot, 'nameZh' | 'nameJa' | 'city' | 'area'>[];
   known: Pick<Spot, 'nameZh' | 'nameJa'>[];
   perSpot: number;
+  onUsage: OnUsage;
 }): Promise<ExtractedSpot[]> {
   const must = opts.must.map((s) => `- ${s.nameZh}（${s.nameJa}，${s.city}${s.area}）`).join('\n');
   const known = opts.known.map((s) => s.nameJa).join('、') || '（無）';
@@ -169,6 +183,8 @@ export async function suggestNearby(opts: {
 說明一律使用繁體中文（台灣用語），quote 欄位寫一句推薦理由。座標請盡量精確。`,
     `必去景點：\n${must}\n\n使用者已知、不要重複推薦：${known}\n\n每個必去景點推薦 ${opts.perSpot} 個周邊地點。`,
     betaZodOutputFormat(NearbyOut),
+    undefined,
+    opts.onUsage,
   );
   return out.spots.map(({ quote, ...s }) => ({
     ...s,

@@ -13,11 +13,6 @@ export function normalizeName(s: string) {
   return s.replace(/[\s「」『』（）()・･\-ー〜~　]/g, '').toLowerCase();
 }
 
-export function googleMapsUrl(s: Pick<Spot, 'nameJa' | 'city' | 'lat' | 'lng'>) {
-  const q = encodeURIComponent(`${s.nameJa} ${s.city}`);
-  return `https://www.google.com/maps/search/?api=1&query=${q}`;
-}
-
 interface NominatimHit {
   lat: string;
   lon: string;

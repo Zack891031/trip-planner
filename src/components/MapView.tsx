@@ -3,13 +3,13 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Spot, Status } from '../types';
 import { STATUS_LABEL } from '../types';
-import { googleMapsUrl } from '../geo';
+import { gmNavigate, gmPlace } from '../maps';
 
 export const STATUS_COLOR: Record<Status, string> = {
-  must: '#d93a26',
-  maybe: '#c98a0b',
-  unsorted: '#2f4fa8',
-  skip: '#8a8f99',
+  must: '#e1462a',
+  maybe: '#e0a01a',
+  unsorted: '#1c7fcf',
+  skip: '#9aa0a8',
 };
 
 const esc = (s: string) =>
@@ -82,7 +82,7 @@ export function MapView({
         <p>${esc(s.summary)}</p>
         ${s.geo === 'ai' ? '<div class="pop-warn">位置為 AI 估計，出發前請在 Google 地圖確認</div>' : ''}
         <div class="pop-row">${btns}</div>
-        <a href="${googleMapsUrl(s)}" target="_blank" rel="noopener">在 Google 地圖開啟</a></div>`,
+        <div class="pop-links"><a href="${gmPlace(s)}" target="_blank" rel="noopener">Google 地圖</a><a href="${gmNavigate(s)}" target="_blank" rel="noopener">搭車導航</a></div></div>`,
       );
       mk.bindTooltip(esc(s.nameZh), { direction: 'top', offset: [0, -8] });
       mk.addTo(g);

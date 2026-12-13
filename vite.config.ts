@@ -14,7 +14,7 @@ export default defineConfig({
         short_name: '旅行規劃',
         description: '從旅遊文章萃取景點、分類必去與可去，並在地圖上規劃日本自由行。',
         lang: 'zh-Hant',
-        theme_color: '#1f2f6b',
+        theme_color: '#1d2f5e',
         background_color: '#ffffff',
         display: 'standalone',
         start_url: './',
