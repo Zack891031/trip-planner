@@ -1,0 +1,61 @@
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from './store';
+import { sleep, verifyLocation } from './geo';
+
+/** 背景逐一核對 AI 估計的座標（Nominatim 限制每秒 1 次） */
+export function useGeoVerifier() {
+  const pending = useStore((s) => s.spots.filter((x) => x.geo === 'ai' && !x.geoChecked).map((x) => x.id).join(','));
+  const running = useRef(false);
+  useEffect(() => {
+    if (!pending || running.current) return;
+    running.current = true;
+    (async () => {
+      try {
+        for (;;) {
+          const { spots, updateSpot } = useStore.getState();
+          const next = spots.find((x) => x.geo === 'ai' && !x.geoChecked);
+          if (!next) break;
+          try {
+            const hit = await verifyLocation(next);
+            updateSpot(next.id, hit ? { lat: hit.lat, lng: hit.lng, geo: 'verified', geoChecked: true } : { geoChecked: true });
+          } catch {
+            // 網路錯誤：這次先略過，下次開啟再試
+            updateSpot(next.id, { geoChecked: true });
+          }
+          await sleep(1100);
+        }
+      } finally {
+        running.current = false;
+      }
+    })();
+  }, [pending]);
+}
+
+export function useHashRoute<T extends string>(routes: readonly T[], fallback: T) {
+  const read = () => {
+    const h = location.hash.slice(1) as T;
+    return routes.includes(h) ? h : fallback;
+  };
+  const [route, setRoute] = useState<T>(read);
+  useEffect(() => {
+    const on = () => setRoute(read());
+    addEventListener('hashchange', on);
+    return () => removeEventListener('hashchange', on);
+  });
+  const go = (r: T) => {
+    if (location.hash.slice(1) !== r) location.hash = r;
+    setRoute(r);
+  };
+  return [route, go] as const;
+}
+
+export function useToast() {
+  const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
+  const t = useRef<number>(0);
+  const show = (text: string, kind: 'ok' | 'err' = 'ok') => {
+    setMsg({ text, kind });
+    clearTimeout(t.current);
+    t.current = window.setTimeout(() => setMsg(null), kind === 'err' ? 7000 : 3500);
+  };
+  return [msg, show, () => setMsg(null)] as const;
+}

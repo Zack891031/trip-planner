@@ -1,0 +1,74 @@
+export type Status = 'unsorted' | 'must' | 'maybe' | 'skip';
+export type Pace = 'relaxed' | 'normal' | 'packed';
+
+export const CATEGORIES = ['景點', '寺社', '自然', '購物', '美食', '咖啡甜點', '體驗', '夜景', '其他'] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export interface Mention {
+  articleId: string;
+  quote: string;
+}
+
+export interface Spot {
+  id: string;
+  nameZh: string;
+  nameJa: string;
+  city: string;
+  area: string;
+  category: Category;
+  summary: string;
+  stayMinutes: number;
+  reservation: string | null;
+  closedDays: string | null;
+  bestTime: string | null;
+  lat: number;
+  lng: number;
+  /** ai = 座標為 AI 估計；verified = 已用地圖資料核對；manual = 使用者手動確認 */
+  geo: 'ai' | 'verified' | 'manual';
+  /** 已嘗試用地圖資料核對過（不論成功與否） */
+  geoChecked?: boolean;
+  mentions: Mention[];
+  status: Status;
+  source: 'article' | 'nearby' | 'sample';
+  /** 周邊推薦：是哪個必去景點附近 */
+  nearOf?: string;
+  walkMinutes?: number;
+  note?: string;
+  createdAt: number;
+}
+
+export interface Article {
+  id: string;
+  title: string;
+  url?: string;
+  text: string;
+  addedAt: number;
+  extractedAt?: number;
+  spotCount?: number;
+  error?: string;
+}
+
+export interface Trip {
+  name: string;
+  startDate: string;
+  days: number;
+  pace: Pace;
+}
+
+export interface Settings {
+  apiKey: string;
+  model: string;
+}
+
+export const STATUS_LABEL: Record<Status, string> = {
+  unsorted: '未分類',
+  must: '必去',
+  maybe: '可去',
+  skip: '不去',
+};
+
+export const PACE_LABEL: Record<Pace, string> = {
+  relaxed: '悠閒（一天 2~3 個點）',
+  normal: '標準（一天 4~5 個點）',
+  packed: '特種兵（能塞就塞）',
+};
