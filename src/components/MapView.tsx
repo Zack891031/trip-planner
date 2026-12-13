@@ -5,6 +5,7 @@ import type { Spot, Status } from '../types';
 import { STATUS_LABEL } from '../types';
 import { gmNavigate, gmPlace } from '../maps';
 import { dayColor } from '../plan/colors';
+import type { Stay } from '../plan/hubs';
 
 export const STATUS_COLOR: Record<Status, string> = {
   must: '#e1462a',
@@ -21,6 +22,7 @@ export function MapView({
   onStatus,
   focusId,
   days,
+  stays,
   fitKey,
 }: {
   spots: Spot[];
@@ -28,6 +30,8 @@ export function MapView({
   focusId?: string | null;
   /** 依天數顯示：每天依序的景點 id（null 代表那天不顯示）；有給就畫路線並標上順序 */
   days?: (string[] | null)[];
+  /** 住宿：位置與「第 1～2 晚」之類的說明 */
+  stays?: { stay: Stay; label: string }[];
   /** 改變時重新縮放到所有點 */
   fitKey?: string;
 }) {
@@ -114,12 +118,23 @@ export function MapView({
       mk.addTo(g);
       markers.current.set(s.id, mk);
     }
+    for (const { stay, label } of stays ?? []) {
+      L.marker([stay.lat, stay.lng], {
+        icon: L.divIcon({ className: 'stay-pin', html: '<span>宿</span>', iconSize: [30, 30], iconAnchor: [15, 15] }),
+        zIndexOffset: 1000,
+      })
+        .bindPopup(
+          `<div class="pop"><div class="pop-sub">${esc(label)}</div><b>${esc(stay.name)}</b><div class="pop-links"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stay.search + ' ホテル')}" target="_blank" rel="noopener">Google 地圖找飯店</a></div></div>`,
+        )
+        .bindTooltip(esc(stay.name), { direction: 'top', offset: [0, -10] })
+        .addTo(g);
+    }
     const key = fitKey ?? 'all';
     if (fitted.current !== key && shown.length) {
       m.fitBounds(L.latLngBounds(shown.map((s) => [s.lat, s.lng])), { padding: [30, 30], maxZoom: 15 });
       fitted.current = key;
     }
-  }, [spots, days, fitKey]);
+  }, [spots, days, stays, fitKey]);
 
   useEffect(() => {
     if (!focusId) return;

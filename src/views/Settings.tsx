@@ -29,10 +29,10 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
   const recent = [...usage].reverse().slice(0, 15);
 
   const exportJson = async () => {
-    const { trip, articles, spots, usage, plan } = useStore.getState();
+    const { trip, articles, spots, usage, plan, stays } = useStore.getState();
     await saveFile(
       `${trip.name || 'trip'}-${new Date().toLocaleDateString('sv')}.json`,
-      JSON.stringify({ app: 'trip-planner', version: 1, trip, articles, spots, usage, plan }, null, 2),
+      JSON.stringify({ app: 'trip-planner', version: 1, trip, articles, spots, usage, plan, stays }, null, 2),
       'application/json',
     );
   };
@@ -41,7 +41,7 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
     try {
       const d = JSON.parse(await f.text());
       if (d.app !== 'trip-planner' || !Array.isArray(d.spots)) throw new Error('不是這個 App 匯出的檔案');
-      importAll({ trip: d.trip, articles: d.articles ?? [], spots: d.spots, plan: d.plan });
+      importAll({ trip: d.trip, articles: d.articles ?? [], spots: d.spots, plan: d.plan, stays: d.stays });
       toast(`已匯入 ${d.spots.length} 個景點`);
     } catch (e) {
       toast('匯入失敗：' + (e instanceof Error ? e.message : String(e)), 'err');

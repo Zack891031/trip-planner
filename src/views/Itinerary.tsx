@@ -3,6 +3,9 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  BedDouble,
+  CalendarDays,
+  Plane,
   ChevronDown,
   Footprints,
   Info,
@@ -21,18 +24,21 @@ import { useStore } from '../store';
 import type { Pace, Spot } from '../types';
 import { buildPlan, planKey } from '../plan/assign';
 import { FATIGUE_LABEL, computeDay, orderDay, type DayResult, type Fatigue } from '../plan/schedule';
-import { PACE, dateLabel, dayInfos, dur, fmt, type DayInfo } from '../plan/time';
+import { PACE, dateLabel, dayInfos, dur, fmt, legBetween, type DayInfo } from '../plan/time';
 import { dayColor } from '../plan/colors';
 import { gmLeg, gmNavigate } from '../maps';
 import { mentionCount } from '../components/SpotInfo';
 import { Photo } from '../components/Photo';
+import { Lodging } from './Lodging';
+import type { Stay } from '../plan/hubs';
 
 /** 依節奏決定哪種疲勞程度要提醒 */
 const ALERT: Record<Pace, Fatigue[]> = { relaxed: ['tiring', 'exhausting'], normal: ['exhausting'], packed: [] };
 
 export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok' | 'err') => void; showDayOnMap: (day: number) => void }) {
-  const { trip, setTrip, spots, plan, setPlan, moveInPlan, setDay } = useStore();
+  const { trip, setTrip, spots, plan, setPlan, moveInPlan, setDay, stays } = useStore();
   const [open, setOpen] = useState<string | null>(null);
+  const [tab, setTab] = useState<'days' | 'stay'>('days');
   const infos = useMemo(() => dayInfos(trip), [trip]);
   const byId = useMemo(() => new Map(spots.map((s) => [s.id, s])), [spots]);
 
@@ -178,6 +184,20 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
       )}
 
       {plan && (
+        <div className="modes plan-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'days'} onClick={() => setTab('days')}>
+            <CalendarDays aria-hidden />
+            每日行程
+          </button>
+          <button role="tab" aria-selected={tab === 'stay'} onClick={() => setTab('stay')}>
+            <BedDouble aria-hidden />
+            住宿
+          </button>
+        </div>
+      )}
+      {plan && tab === 'stay' && <Lodging days={days} infos={infos} />}
+
+      {plan && tab === 'days' && (
         <>
           <div className="overview" aria-label="每天的疲勞度">
             {results.map((r, i) => (
@@ -212,6 +232,8 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
               r={results[i]}
               total={trip.days}
               pace={trip.pace}
+              from={i > 0 ? (stays[i - 1] ?? null) : null}
+              to={i < trip.days - 1 ? (stays[i] ?? null) : null}
               open={open}
               setOpen={setOpen}
               onMove={(id, to, idx) => moveInPlan(id, to, idx)}
@@ -264,6 +286,9 @@ function Day(props: {
   r: DayResult;
   total: number;
   pace: Pace;
+  /** 前一晚、這一晚住哪 */
+  from: Stay | null;
+  to: Stay | null;
   open: string | null;
   setOpen: (id: string | null) => void;
   onMove: (id: string, day: number, index?: number) => void;
@@ -271,8 +296,9 @@ function Day(props: {
   onLighten: () => void;
   onMap: () => void;
 }) {
-  const { info, spots, r, total, pace, open, setOpen, onMove } = props;
+  const { info, spots, r, total, pace, open, setOpen, onMove, from, to } = props;
   const i = info.index;
+  const last = i === total - 1 && total > 1;
   const areas = [...new Set(spots.map((s) => s.area))].slice(0, 3).join('、');
   const color = dayColor(i);
   const heavy = ALERT[pace].includes(r.fatigue) || r.overtime > 30;
@@ -317,6 +343,13 @@ function Day(props: {
         </p>
       ) : (
         <ol className="timeline">
+          {from && (
+            <li className="tl-start">
+              <span>
+                <BedDouble aria-hidden />從{from.name}出發，{legText(from, spots[0])}
+              </span>
+            </li>
+          )}
           {r.items.map((it, k) => {
             if (it.kind === 'meal')
               return (
@@ -394,7 +427,14 @@ function Day(props: {
           <li className="tl-end">
             <time>{fmt(r.finish)}</time>
             <span>
-              {r.overtime > 0 ? `比預定的 ${fmt(info.end)} 晚了 ${dur(r.overtime)}` : `結束，回住宿（預定 ${fmt(info.end)} 前）`}
+              {last ? <Plane aria-hidden /> : to && <BedDouble aria-hidden />}
+              {r.overtime > 0
+                ? `比預定的 ${fmt(info.end)} 晚了 ${dur(r.overtime)}`
+                : last
+                  ? '結束，前往機場'
+                  : to
+                    ? `結束，回${to.name}住宿（${legText(spots[spots.length - 1], to)}）`
+                    : `結束，回住宿（預定 ${fmt(info.end)} 前）`}
             </span>
           </li>
           {!r.overtime && info.end - r.finish >= 120 && (
@@ -429,3 +469,9 @@ function Day(props: {
   );
 }
 
+
+/** 「步行 8 分」「搭車約 25 分」 */
+function legText(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const l = legBetween(a, b);
+  return l.mode === 'walk' ? `步行 ${dur(l.minutes)}` : `搭車約 ${dur(l.minutes)}`;
+}

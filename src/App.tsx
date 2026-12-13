@@ -8,6 +8,7 @@ import { List } from './views/List';
 import { Settings } from './views/Settings';
 import { Itinerary } from './views/Itinerary';
 import { dayColor } from './plan/colors';
+import { segments } from './plan/lodging';
 import { MapView } from './components/MapView';
 import { ExportSheet } from './components/ExportSheet';
 import { STATUS_LABEL, type Status } from './types';
@@ -40,7 +41,7 @@ export default function App() {
   const [shared, setShared] = useState<string | null>(readShared);
   const [route, go] = useHashRoute(ROUTES, 'articles');
   const [toastMsg, toast, closeToast] = useToast();
-  const { spots, trip, setStatus, usage, settings, plan } = useStore();
+  const { spots, trip, setStatus, usage, settings, plan, stays } = useStore();
   // 地圖：依分類，或依行程天數（-1 = 全部天）
   const [mapMode, setMapMode] = useState<'status' | 'days'>('status');
   const [mapDay, setMapDay] = useState(-1);
@@ -163,6 +164,9 @@ export default function App() {
                 spots={spots}
                 onStatus={setStatus}
                 days={Array.from({ length: trip.days }, (_, d) => (mapDay === -1 || mapDay === d ? (plan.days[d] ?? []) : null))}
+                stays={segments(stays.slice(0, Math.max(0, trip.days - 1)))
+                  .filter((g) => g.stay && (mapDay === -1 || (mapDay >= g.from && mapDay <= g.to + 1)))
+                  .map((g) => ({ stay: g.stay!, label: g.from === g.to ? `第 ${g.from + 1} 晚` : `第 ${g.from + 1}～${g.to + 1} 晚` }))}
                 fitKey={`day${mapDay}`}
               />
             ) : (

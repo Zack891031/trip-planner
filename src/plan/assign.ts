@@ -116,7 +116,8 @@ export function buildPlan(spots: Spot[], trip: Trip): string[][] {
 
   const ordered = groups.map((g, i) => orderDay(g, infos[i], trip.pace));
   const pool = spots.filter((s) => s.status === 'maybe' && !ordered.some((g) => g.includes(s)));
-  return balance(ordered, pool, infos, trip).map((g, i) => orderDay(g, infos[i], trip.pace).map((s) => s.id));
+  const balanced = balance(ordered, pool, infos, trip).map((g, i) => orderDay(g, infos[i], trip.pace));
+  return chain(balanced, infos, trip).map((g, i) => orderDay(g, infos[i], trip.pace).map((s) => s.id));
 }
 
 /** 各種步調下，一天的疲勞度希望不要超過多少 */
@@ -226,6 +227,40 @@ function balance(groups: Spot[][], pool: Spot[], infos: DayInfo[], trip: Trip): 
             }
           }
         }
+      }
+    }
+  }
+  return g;
+}
+
+/**
+ * 調整整天的先後順序：時間一樣長的日子可以互換，讓同一區的日子排在一起
+ * （例如京都的幾天連著、大阪的幾天連著），住宿比較不用換來換去。
+ * 互換時一併考慮公休日與時段（dayCost 會隨星期幾改變）。
+ */
+function chain(groups: Spot[][], infos: DayInfo[], trip: Trip): Spot[][] {
+  const g = [...groups];
+  const span = infos.map((d) => d.end - d.start);
+  const center = (x: Spot[]) => (x.length ? centroid(x) : null);
+  const jump = (x: Spot[], y: Spot[]) => {
+    const a = center(x);
+    const b = center(y);
+    return a && b ? distanceKm(a, b) * 3 : 0;
+  };
+  const total = () =>
+    g.reduce((t, x, i) => t + dayCost(x, infos[i], trip) + (i > 0 ? jump(g[i - 1], x) : 0), 0);
+  let cur = total();
+  for (let pass = 0, improved = true; improved && pass < 20; pass++) {
+    improved = false;
+    for (let a = 0; a < g.length; a++) {
+      for (let b = a + 1; b < g.length; b++) {
+        if (span[a] !== span[b]) continue;
+        [g[a], g[b]] = [g[b], g[a]];
+        const c = total();
+        if (c < cur - 1) {
+          cur = c;
+          improved = true;
+        } else [g[a], g[b]] = [g[b], g[a]];
       }
     }
   }

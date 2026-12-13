@@ -70,6 +70,8 @@ export interface Trip {
   arriveTime: string;
   /** 最後一天幾點要結束（出發去機場），HH:MM */
   leaveTime: string;
+  /** 進出的機場代碼；空白 = 依景點自動判斷 */
+  airport?: string;
 }
 
 /** 行程：每天依序排列的景點 id */
