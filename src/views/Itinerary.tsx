@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   Footprints,
   Info,
   Map as MapIcon,
@@ -24,6 +25,7 @@ import { PACE, dateLabel, dayInfos, dur, fmt, type DayInfo } from '../plan/time'
 import { dayColor } from '../plan/colors';
 import { gmLeg, gmNavigate } from '../maps';
 import { mentionCount } from '../components/SpotInfo';
+import { Photo } from '../components/Photo';
 
 /** 依節奏決定哪種疲勞程度要提醒 */
 const ALERT: Record<Pace, Fatigue[]> = { relaxed: ['tiring', 'exhausting'], normal: ['exhausting'], packed: [] };
@@ -93,7 +95,19 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
 
   return (
     <section className="view itinerary">
-      <div className="panel trip-bar">
+      <details className={`panel trip-bar${plan ? '' : ' no-plan'}`} open={!plan || undefined}>
+        <summary>
+          <span className="tb-sum">
+            <b>{infos[0]?.date ? `${dateLabel(infos[0].date)}出發` : '日期未定'}，{trip.days} 天</b>
+            <small>
+              {PACE[trip.pace].label}節奏，{trip.arriveTime} 抵達，{trip.leaveTime} 回程
+            </small>
+          </span>
+          <span className="tb-edit">
+            調整
+            <ChevronDown aria-hidden />
+          </span>
+        </summary>
         <div className="tb-grid">
           <label>
             出發日期
@@ -138,13 +152,30 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
           </div>
         </div>
         <p className="hint">第一天：落地、入境、到飯店放行李大約要 2~3 小時。最後一天：在機場要提早 2 小時，加上到機場的交通時間。</p>
-        <button className="primary wide" disabled={!candidates} onClick={build}>
-          <Wand2 aria-hidden />
-          {plan ? '重新自動排行程' : '自動排行程'}
-        </button>
-        {stale && <p className="warn-text">旅行設定改過了，按「重新自動排行程」套用（你手動調整的順序會被覆蓋）。</p>}
+        {!plan ? (
+          <button className="primary wide" disabled={!candidates} onClick={build}>
+            <Wand2 aria-hidden />
+            自動排行程
+          </button>
+        ) : (
+          !stale && (
+            <button className="rebuild-in" disabled={!candidates} onClick={build}>
+              <Wand2 aria-hidden />
+              重新自動排行程（會覆蓋手動調整）
+            </button>
+          )
+        )}
         {!candidates && <p className="hint">先到「分類」把景點標成必去或可去。</p>}
-      </div>
+      </details>
+      {stale && (
+        <div className="rebuild">
+          <p className="warn-text">旅行設定改過了，重新排才會套用（手動調整的順序會被覆蓋）。</p>
+          <button className="primary" disabled={!candidates} onClick={build}>
+            <Wand2 aria-hidden />
+            重新自動排行程
+          </button>
+        </div>
+      )}
 
       {plan && (
         <>
@@ -330,6 +361,7 @@ function Day(props: {
                       </span>
                     ))}
                   </button>
+                  <Photo s={s} className="thumb" />
                   {open === s.id && (
                     <div className="tl-tools">
                       <button aria-label="往前" disabled={idx === 0} onClick={() => onMove(s.id, i, idx - 1)}>

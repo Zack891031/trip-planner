@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Download, Eye, EyeOff, FileUp, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { MODELS } from '../ai';
-import { PACE_LABEL, type Pace } from '../types';
 import { twd } from '../cost';
 import { saveFile } from '../maps';
 
@@ -136,25 +135,16 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
             旅行名稱
             <input value={trip.name} onChange={(e) => setTrip({ name: e.target.value })} />
           </label>
-          <label>
-            出發日期（還沒決定可以空著）
-            <input type="date" value={trip.startDate} onChange={(e) => setTrip({ startDate: e.target.value })} />
-          </label>
-          <label>
-            天數
-            <input type="number" min={1} max={30} value={trip.days} onChange={(e) => setTrip({ days: Math.max(1, Number(e.target.value) || 1) })} />
-          </label>
-          <label>
-            旅行節奏
-            <select value={trip.pace} onChange={(e) => setTrip({ pace: e.target.value as Pace })}>
-              {(Object.keys(PACE_LABEL) as Pace[]).map((p) => (
-                <option key={p} value={p}>
-                  {PACE_LABEL[p]}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
+        <p className="hint">出發日期、天數、節奏在「行程」頁調整。</p>
+        <label className="check">
+          <input type="checkbox" checked={settings.photos} onChange={(e) => setSettings({ photos: e.target.checked })} />
+          <span>
+            顯示景點照片
+            <br />
+            <small className="hint">從維基百科找照片，會把景點名稱送到 wikipedia.org。餐廳、小店通常找不到。</small>
+          </span>
+        </label>
       </div>
 
       <div className="panel">

@@ -3,6 +3,7 @@ import { Check, ChevronLeft, ChevronRight, CircleHelp, Undo2, X } from 'lucide-r
 import { useStore } from '../store';
 import type { Status } from '../types';
 import { Facts, MapActions, Quotes, mentionCount } from '../components/SpotInfo';
+import { Photo } from '../components/Photo';
 
 export function Triage({ goList, goArticles }: { goList: () => void; goArticles: () => void }) {
   const { spots, articles, setStatus, undo, history } = useStore();
@@ -100,6 +101,7 @@ export function Triage({ goList, goArticles }: { goList: () => void; goArticles:
             setDx(0);
           }}
         >
+          <Photo s={cur} className="sign-photo" credit />
           <header className="sign-head">
             <span className="cat">{cur.category}</span>
             <span className="where">

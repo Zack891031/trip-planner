@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
 import { sleep, verifyLocation } from './geo';
+import { findPhoto } from './photos';
 
 /** 背景逐一核對 AI 估計的座標（Nominatim 限制每秒 1 次） */
 export function useGeoVerifier() {
@@ -29,6 +30,36 @@ export function useGeoVerifier() {
       }
     })();
   }, [pending]);
+}
+
+/** 背景逐一到維基百科找景點照片（找過的不再找；網路錯誤這次開啟就不再試） */
+export function usePhotoFetcher() {
+  const on = useStore((s) => s.settings.photos);
+  const pending = useStore((s) => s.spots.filter((x) => x.photo === undefined && x.status !== 'skip').map((x) => x.id).join(','));
+  const running = useRef(false);
+  const failed = useRef(new Set<string>());
+  useEffect(() => {
+    if (!on || !pending || running.current) return;
+    running.current = true;
+    (async () => {
+      try {
+        for (;;) {
+          const { spots, updateSpot, settings } = useStore.getState();
+          if (!settings.photos) break;
+          const next = spots.find((x) => x.photo === undefined && x.status !== 'skip' && !failed.current.has(x.id));
+          if (!next) break;
+          try {
+            updateSpot(next.id, { photo: await findPhoto(next) });
+          } catch {
+            failed.current.add(next.id);
+          }
+          await sleep(300);
+        }
+      } finally {
+        running.current = false;
+      }
+    })();
+  }, [on, pending]);
 }
 
 export function useHashRoute<T extends string>(routes: readonly T[], fallback: T) {

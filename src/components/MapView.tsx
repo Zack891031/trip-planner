@@ -104,7 +104,7 @@ export function MapView({
         )
         .join('');
       mk.bindPopup(
-        `<div class="pop">${at ? `<div class="pop-sub">第 ${at.day + 1} 天第 ${at.n} 站</div>` : ''}<b>${esc(s.nameZh)}</b><div class="pop-sub">${esc(s.nameJa)} · ${esc(s.area)}</div>
+        `<div class="pop">${s.photo ? `<img class="pop-img" src="${esc(s.photo.src)}" alt="" loading="lazy">` : ''}${at ? `<div class="pop-sub">第 ${at.day + 1} 天第 ${at.n} 站</div>` : ''}<b>${esc(s.nameZh)}</b><div class="pop-sub">${esc(s.nameJa)} · ${esc(s.area)}</div>
         <p>${esc(s.summary)}</p>
         ${s.geo === 'ai' ? '<div class="pop-warn">位置為 AI 估計，出發前請在 Google 地圖確認</div>' : ''}
         <div class="pop-row">${btns}</div>

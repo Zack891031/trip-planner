@@ -285,10 +285,32 @@ export function Articles({
       </form>
 
       {articles.length === 0 && spots.length === 0 && (
-        <div className="empty">
-          <p>還沒有文章。想先看看效果？</p>
-          <button onClick={loadSample}>載入京都大阪示範景點</button>
-        </div>
+        <section className="intro" aria-labelledby="intro-h">
+          <h2 id="intro-h">從文章到行程</h2>
+          {/* 像路線圖一樣，四站依序走 */}
+          <ol className="route">
+            <li className="here">
+              <b>加入文章</b>
+              <span>貼 Dcard、部落格的連結或截圖，AI 抓出裡面的景點</span>
+            </li>
+            <li>
+              <b>分類</b>
+              <span>一張張看，決定必去、可去、不去</span>
+            </li>
+            <li>
+              <b>排行程</b>
+              <span>自動分到每一天，估好交通時間和疲勞度</span>
+            </li>
+            <li>
+              <b>出發</b>
+              <span>每段路都能直接開 Google 地圖導航</span>
+            </li>
+          </ol>
+          <div className="intro-try">
+            <span>想先看看效果？</span>
+            <button onClick={loadSample}>載入京都大阪示範景點</button>
+          </div>
+        </section>
       )}
 
       {articles.length > 0 && (

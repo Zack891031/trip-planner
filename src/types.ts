@@ -1,3 +1,5 @@
+import type { Photo } from './photos';
+
 export type Status = 'unsorted' | 'must' | 'maybe' | 'skip';
 export type Pace = 'relaxed' | 'normal' | 'packed';
 
@@ -35,6 +37,8 @@ export interface Spot {
   /** 周邊推薦：是哪個必去景點附近 */
   nearOf?: string;
   walkMinutes?: number;
+  /** 維基百科照片；null = 找過但沒有，undefined = 還沒找 */
+  photo?: Photo | null;
   note?: string;
   createdAt: number;
 }
@@ -83,6 +87,8 @@ export interface Settings {
   useJina: boolean;
   /** 美元兌台幣匯率 */
   usdTwd: number;
+  /** 從維基百科抓景點照片（會把景點名稱送到 wikipedia.org） */
+  photos: boolean;
 }
 
 export const STATUS_LABEL: Record<Status, string> = {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CalendarDays, GalleryHorizontalEnd, ListTree, Map as MapIcon, Newspaper, Settings2, Upload } from 'lucide-react';
 import { useStore } from './store';
-import { useGeoVerifier, useHashRoute, useToast } from './hooks';
+import { useGeoVerifier, useHashRoute, usePhotoFetcher, useToast } from './hooks';
 import { Articles } from './views/Articles';
 import { Triage } from './views/Triage';
 import { List } from './views/List';
@@ -35,6 +35,7 @@ const TABS: Record<Route, [string, typeof MapIcon]> = {
 
 export default function App() {
   useGeoVerifier();
+  usePhotoFetcher();
   // 先讀分享參數（會把網址改成 #articles），再決定目前頁面
   const [shared, setShared] = useState<string | null>(readShared);
   const [route, go] = useHashRoute(ROUTES, 'articles');
@@ -78,6 +79,15 @@ export default function App() {
             )}
           </p>
         </div>
+        {/* 路線色帶：必去、可去、未分類各佔多少 */}
+        {spots.length > 0 && (
+          <div className="route-band" aria-hidden>
+            {(['must', 'maybe', 'unsorted', 'skip'] as Status[]).map((s) => {
+              const n = spots.filter((x) => x.status === s).length;
+              return n ? <i key={s} className={`s-${s}`} style={{ flexGrow: n }} /> : null;
+            })}
+          </div>
+        )}
         <nav className="tabs" aria-label="主要頁面">
           {ROUTES.map((r) => {
             const [label, Icon] = TABS[r];

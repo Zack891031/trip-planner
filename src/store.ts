@@ -52,7 +52,7 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       trip: defaultTrip,
-      settings: { apiKey: '', model: 'claude-opus-5-5', useJina: true, usdTwd: 32 },
+      settings: { apiKey: '', model: 'claude-opus-5-5', useJina: true, usdTwd: 32, photos: true },
       articles: [],
       spots: [],
       history: [],

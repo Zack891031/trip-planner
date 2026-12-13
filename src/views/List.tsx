@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Footprints, Map as MapIcon, Search, Sparkles, Trash2, Upload } from 'lucide-react';
+import { ChevronDown, Footprints, Map as MapIcon, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useStore } from '../store';
 import { STATUS_LABEL, type Spot, type Status } from '../types';
 import { Facts, MapActions, Quotes, mentionCount, stayText } from '../components/SpotInfo';
 import { ExportSheet } from '../components/ExportSheet';
+import { Photo } from '../components/Photo';
 import { describeError, suggestNearby } from '../ai';
 import { MAX_ROUTE_STOPS, gmRoute, orderByNearest } from '../maps';
 import { twd } from '../cost';
@@ -61,7 +62,7 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
   return (
     <section className="view list">
       <div className="toolbar">
-        <div className="chips" role="tablist" aria-label="篩選">
+        <div className="chips scroll" role="tablist" aria-label="篩選">
           {FILTERS.map((f) => (
             <button key={f} role="tab" aria-selected={filter === f} className={`chip f-${f}`} onClick={() => setFilter(f)}>
               {f !== 'all' && <i className={`dot s-${f}`} />}
@@ -77,11 +78,11 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
       </div>
 
       <div className="actions-bar">
-        <button className="primary" disabled={busy || !must.length} onClick={nearby}>
+        <button className="primary small" disabled={busy || !must.length} onClick={nearby}>
           <Sparkles aria-hidden />
           {busy ? '尋找中…' : '必去景點周邊推薦'}
         </button>
-        <button disabled={!spots.length} onClick={() => setExporting(true)}>
+        <button className="small" disabled={!spots.length} onClick={() => setExporting(true)}>
           <Upload aria-hidden />
           匯出到 Google 地圖
         </button>
@@ -99,7 +100,7 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
               <div key={area} className="line">
                 <div className="line-head">
                   <h4>{area}</h4>
-                  {going.length > 0 && <span className="line-meta">去 {going.length} 個 · 約 {stayText(mins)}</span>}
+                  {going.length > 0 && <span className="line-meta">去 {going.length} 個，約 {stayText(mins)}</span>}
                   {going.length > 1 && (
                     <a className="btn small" href={gmRoute(going)} target="_blank" rel="noopener" title={going.length > MAX_ROUTE_STOPS ? `只會帶入前 ${MAX_ROUTE_STOPS} 個` : undefined}>
                       <Footprints aria-hidden />
@@ -107,7 +108,7 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
                     </a>
                   )}
                 </div>
-                <ul className="stations">
+                <ul className={`stations${settings.photos ? ' with-photos' : ''}`}>
                   {list
                     .sort((a, b) => order[a.status] - order[b.status] || mentionCount(b) - mentionCount(a))
                     .map((s) => (
@@ -121,15 +122,20 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
                             {(s.reservation || s.closedDays) && <em>，需注意</em>}
                           </span>
                         </button>
-                        <div className="seg" role="group" aria-label={`${s.nameZh} 分類`}>
-                          {(['must', 'maybe', 'skip'] as Status[]).map((st) => (
-                            <button key={st} className={`st-${st}`} aria-pressed={s.status === st} onClick={() => setStatus(s.id, st)}>
-                              {STATUS_LABEL[st]}
-                            </button>
-                          ))}
-                        </div>
+                        <span className={`st-pick s-${s.status}`}>
+                          <select aria-label={`${s.nameZh} 分類`} value={s.status} onChange={(e) => setStatus(s.id, e.target.value as Status)}>
+                            {(['must', 'maybe', 'unsorted', 'skip'] as Status[]).map((st) => (
+                              <option key={st} value={st}>
+                                {STATUS_LABEL[st]}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown aria-hidden />
+                        </span>
+                        <Photo s={s} className="thumb" />
                         {open === s.id && (
                           <div className="detail">
+                            <Photo s={s} className="wide-photo" credit />
                             <div className="ja" lang="ja">
                               {s.nameJa}
                             </div>
