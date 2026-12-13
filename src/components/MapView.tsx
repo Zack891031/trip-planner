@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import type { Spot, Status } from '../types';
 import { STATUS_LABEL } from '../types';
 import { gmNavigate, gmPlace } from '../maps';
+import { dayColor } from '../plan/colors';
 
 export const STATUS_COLOR: Record<Status, string> = {
   must: '#e1462a',
@@ -19,16 +20,22 @@ export function MapView({
   spots,
   onStatus,
   focusId,
+  days,
+  fitKey,
 }: {
   spots: Spot[];
   onStatus: (id: string, s: Status) => void;
   focusId?: string | null;
+  /** 依天數顯示：每天依序的景點 id（null 代表那天不顯示）；有給就畫路線並標上順序 */
+  days?: (string[] | null)[];
+  /** 改變時重新縮放到所有點 */
+  fitKey?: string;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
-  const markers = useRef(new Map<string, L.CircleMarker>());
-  const fitted = useRef(false);
+  const markers = useRef(new Map<string, L.Marker | L.CircleMarker>());
+  const fitted = useRef<string | null>(null);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
 
@@ -63,14 +70,33 @@ export function MapView({
     markers.current.clear();
     // 必去畫在最上層，避免被其他點蓋住
     const z: Record<Status, number> = { skip: 0, unsorted: 1, maybe: 2, must: 3 };
-    for (const s of [...spots].sort((a, b) => z[a.status] - z[b.status])) {
-      const mk = L.circleMarker([s.lat, s.lng], {
-        radius: s.status === 'must' ? 10 : 8,
-        color: '#fff',
-        weight: 2,
-        fillColor: STATUS_COLOR[s.status],
-        fillOpacity: s.status === 'skip' ? 0.5 : 0.95,
-      });
+    // 依天數：每天一條路線，點上標順序
+    const pos = new Map<string, { day: number; n: number }>();
+    days?.forEach((ids, d) => {
+      if (!ids) return;
+      const pts = ids.map((id) => spots.find((s) => s.id === id)).filter((s): s is Spot => !!s);
+      pts.forEach((s, n) => pos.set(s.id, { day: d, n: n + 1 }));
+      if (pts.length > 1) L.polyline(pts.map((s): L.LatLngTuple => [s.lat, s.lng]), { color: dayColor(d), weight: 5, opacity: 0.85 }).addTo(g);
+    });
+    const shown = days ? spots.filter((s) => pos.has(s.id)) : spots;
+    for (const s of [...shown].sort((a, b) => z[a.status] - z[b.status])) {
+      const at = pos.get(s.id);
+      const mk = at
+        ? L.marker([s.lat, s.lng], {
+            icon: L.divIcon({
+              className: 'day-pin',
+              html: `<span style="background:${dayColor(at.day)}">${at.n}</span>`,
+              iconSize: [28, 28],
+              iconAnchor: [14, 14],
+            }),
+          })
+        : L.circleMarker([s.lat, s.lng], {
+            radius: s.status === 'must' ? 10 : 8,
+            color: '#fff',
+            weight: 2,
+            fillColor: STATUS_COLOR[s.status],
+            fillOpacity: s.status === 'skip' ? 0.5 : 0.95,
+          });
       const btns = (['must', 'maybe', 'skip'] as Status[])
         .map(
           (st) =>
@@ -78,7 +104,7 @@ export function MapView({
         )
         .join('');
       mk.bindPopup(
-        `<div class="pop"><b>${esc(s.nameZh)}</b><div class="pop-sub">${esc(s.nameJa)} · ${esc(s.area)}</div>
+        `<div class="pop">${at ? `<div class="pop-sub">第 ${at.day + 1} 天第 ${at.n} 站</div>` : ''}<b>${esc(s.nameZh)}</b><div class="pop-sub">${esc(s.nameJa)} · ${esc(s.area)}</div>
         <p>${esc(s.summary)}</p>
         ${s.geo === 'ai' ? '<div class="pop-warn">位置為 AI 估計，出發前請在 Google 地圖確認</div>' : ''}
         <div class="pop-row">${btns}</div>
@@ -88,11 +114,12 @@ export function MapView({
       mk.addTo(g);
       markers.current.set(s.id, mk);
     }
-    if (!fitted.current && spots.length) {
-      m.fitBounds(L.latLngBounds(spots.map((s) => [s.lat, s.lng])), { padding: [30, 30], maxZoom: 14 });
-      fitted.current = true;
+    const key = fitKey ?? 'all';
+    if (fitted.current !== key && shown.length) {
+      m.fitBounds(L.latLngBounds(shown.map((s) => [s.lat, s.lng])), { padding: [30, 30], maxZoom: 15 });
+      fitted.current = key;
     }
-  }, [spots]);
+  }, [spots, days, fitKey]);
 
   useEffect(() => {
     if (!focusId) return;

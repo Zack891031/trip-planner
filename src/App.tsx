@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { GalleryHorizontalEnd, ListTree, Map as MapIcon, Newspaper, Settings2, Upload } from 'lucide-react';
+import { CalendarDays, GalleryHorizontalEnd, ListTree, Map as MapIcon, Newspaper, Settings2, Upload } from 'lucide-react';
 import { useStore } from './store';
 import { useGeoVerifier, useHashRoute, useToast } from './hooks';
 import { Articles } from './views/Articles';
 import { Triage } from './views/Triage';
 import { List } from './views/List';
 import { Settings } from './views/Settings';
+import { Itinerary } from './views/Itinerary';
+import { dayColor } from './plan/colors';
 import { MapView } from './components/MapView';
 import { ExportSheet } from './components/ExportSheet';
 import { STATUS_LABEL, type Status } from './types';
@@ -20,12 +22,13 @@ function readShared() {
   return url;
 }
 
-const ROUTES = ['articles', 'triage', 'list', 'map', 'settings'] as const;
+const ROUTES = ['articles', 'triage', 'list', 'plan', 'map', 'settings'] as const;
 type Route = (typeof ROUTES)[number];
 const TABS: Record<Route, [string, typeof MapIcon]> = {
   articles: ['文章', Newspaper],
   triage: ['分類', GalleryHorizontalEnd],
   list: ['清單', ListTree],
+  plan: ['行程', CalendarDays],
   map: ['地圖', MapIcon],
   settings: ['設定', Settings2],
 };
@@ -36,7 +39,10 @@ export default function App() {
   const [shared, setShared] = useState<string | null>(readShared);
   const [route, go] = useHashRoute(ROUTES, 'articles');
   const [toastMsg, toast, closeToast] = useToast();
-  const { spots, trip, setStatus, usage, settings } = useStore();
+  const { spots, trip, setStatus, usage, settings, plan } = useStore();
+  // 地圖：依分類，或依行程天數（-1 = 全部天）
+  const [mapMode, setMapMode] = useState<'status' | 'days'>('status');
+  const [mapDay, setMapDay] = useState(-1);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [mapFilter, setMapFilter] = useState<Record<Status, boolean>>({ must: true, maybe: true, unsorted: true, skip: false });
@@ -104,6 +110,28 @@ export default function App() {
         )}
         {route === 'map' && (
           <section className="view mapview">
+            {plan && (
+              <div className="modes map-modes" role="tablist">
+                <button role="tab" aria-selected={mapMode === 'status'} onClick={() => setMapMode('status')}>
+                  依分類
+                </button>
+                <button role="tab" aria-selected={mapMode === 'days'} onClick={() => setMapMode('days')}>
+                  依行程天數
+                </button>
+              </div>
+            )}
+            {mapMode === 'days' && plan ? (
+              <div className="chips" role="group" aria-label="顯示哪一天">
+                <button className="chip" aria-pressed={mapDay === -1} onClick={() => setMapDay(-1)}>
+                  全部
+                </button>
+                {Array.from({ length: trip.days }, (_, d) => (
+                  <button key={d} className="chip" aria-pressed={mapDay === -1 || mapDay === d} onClick={() => setMapDay(d)}>
+                    <i className="dot" style={{ background: dayColor(d) }} />第 {d + 1} 天
+                  </button>
+                ))}
+              </div>
+            ) : (
             <div className="map-bar">
               <div className="chips" role="group" aria-label="顯示哪些景點">
                 {(['must', 'maybe', 'unsorted', 'skip'] as Status[]).map((s) => (
@@ -119,9 +147,29 @@ export default function App() {
                 匯出到 Google 地圖
               </button>
             </div>
-            <MapView spots={spots.filter((s) => mapFilter[s.status])} onStatus={setStatus} focusId={focusId} />
+            )}
+            {mapMode === 'days' && plan ? (
+              <MapView
+                spots={spots}
+                onStatus={setStatus}
+                days={Array.from({ length: trip.days }, (_, d) => (mapDay === -1 || mapDay === d ? (plan.days[d] ?? []) : null))}
+                fitKey={`day${mapDay}`}
+              />
+            ) : (
+              <MapView spots={spots.filter((s) => mapFilter[s.status])} onStatus={setStatus} focusId={focusId} fitKey="status" />
+            )}
             {exporting && <ExportSheet onClose={() => setExporting(false)} toast={toast} />}
           </section>
+        )}
+        {route === 'plan' && (
+          <Itinerary
+            toast={toast}
+            showDayOnMap={(d) => {
+              setMapMode('days');
+              setMapDay(d);
+              go('map');
+            }}
+          />
         )}
         {route === 'settings' && <Settings toast={toast} />}
       </main>

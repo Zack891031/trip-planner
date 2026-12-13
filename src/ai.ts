@@ -26,6 +26,7 @@ const SpotOut = z.object({
   reservation: z.string().nullable().describe('是否需要預約或購票，需要的話寫明提早多久；不需要則為 null'),
   closedDays: z.string().nullable().describe('公休日或特殊營業時間；不確定則為 null'),
   bestTime: z.string().nullable().describe('最佳造訪時段或季節；沒有特別則為 null'),
+  openHours: z.string().nullable().describe('一般營業時間，格式「9:00-17:00」；24 小時開放或不確定則為 null'),
   lat: z.number().describe('緯度（盡量精確）'),
   lng: z.number().describe('經度（盡量精確）'),
 });

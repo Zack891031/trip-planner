@@ -1,0 +1,399 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Footprints,
+  Info,
+  Map as MapIcon,
+  Minus,
+  Navigation,
+  Plus,
+  Shuffle,
+  Sparkles,
+  TrainFront,
+  Utensils,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { useStore } from '../store';
+import type { Pace, Spot } from '../types';
+import { buildPlan, planKey } from '../plan/assign';
+import { FATIGUE_LABEL, computeDay, orderDay, type DayResult, type Fatigue } from '../plan/schedule';
+import { PACE, dateLabel, dayInfos, dur, fmt, type DayInfo } from '../plan/time';
+import { dayColor } from '../plan/colors';
+import { gmLeg, gmNavigate } from '../maps';
+import { mentionCount } from '../components/SpotInfo';
+
+/** 依節奏決定哪種疲勞程度要提醒 */
+const ALERT: Record<Pace, Fatigue[]> = { relaxed: ['tiring', 'exhausting'], normal: ['exhausting'], packed: [] };
+
+export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok' | 'err') => void; showDayOnMap: (day: number) => void }) {
+  const { trip, setTrip, spots, plan, setPlan, moveInPlan, setDay } = useStore();
+  const [open, setOpen] = useState<string | null>(null);
+  const infos = useMemo(() => dayInfos(trip), [trip]);
+  const byId = useMemo(() => new Map(spots.map((s) => [s.id, s])), [spots]);
+
+  // 只排必去和可去；被改成「不去」或刪掉的景點自動從行程拿掉
+  const days: Spot[][] = infos.map((_, i) =>
+    (plan?.days[i] ?? []).map((id) => byId.get(id)).filter((s): s is Spot => !!s && (s.status === 'must' || s.status === 'maybe')),
+  );
+  const results = days.map((d, i) => computeDay(d, infos[i], trip.pace));
+  const planned = new Set(days.flat().map((s) => s.id));
+  const pool = spots
+    .filter((s) => (s.status === 'must' || s.status === 'maybe') && !planned.has(s.id))
+    .sort((a, b) => (a.status === b.status ? mentionCount(b) - mentionCount(a) : a.status === 'must' ? -1 : 1));
+  const candidates = spots.filter((s) => s.status === 'must' || s.status === 'maybe').length;
+  const stale = plan && plan.key !== planKey(trip);
+
+  function build() {
+    const ds = buildPlan(spots, trip);
+    setPlan({ days: ds, builtAt: Date.now(), key: planKey(trip) });
+    const n = ds.flat().length;
+    toast(`排好了：${trip.days} 天共 ${n} 個景點`);
+  }
+
+  function reorder(i: number) {
+    setDay(i, orderDay(days[i], infos[i], trip.pace).map((s) => s.id));
+    toast(`第 ${i + 1} 天已重新排順序`);
+  }
+
+  /** 把「可去」景點一個個拿掉，直到這天不再太累或超時 */
+  function lighten(i: number) {
+    let list = [...days[i]];
+    const removed: Spot[] = [];
+    const bad = (r: DayResult) => ALERT[trip.pace].includes(r.fatigue) || r.overtime > 30;
+    while (bad(computeDay(list, infos[i], trip.pace))) {
+      const maybes = list.filter((s) => s.status === 'maybe');
+      if (!maybes.length) break;
+      const drop = maybes.reduce((a, b) => (mentionCount(b) < mentionCount(a) || (mentionCount(b) === mentionCount(a) && b.stayMinutes > a.stayMinutes) ? b : a));
+      list = list.filter((s) => s !== drop);
+      removed.push(drop);
+    }
+    if (!removed.length) return toast('這天都是必去景點，請手動把一些移到別天', 'err');
+    setDay(i, orderDay(list, infos[i], trip.pace).map((s) => s.id));
+    toast(`已把 ${removed.map((s) => s.nameZh).join('、')} 移到「還沒排進去」`);
+  }
+
+  // 整趟的提醒
+  const alerts: { text: string; day?: number }[] = [];
+  results.forEach((r, i) => {
+    if (r.overtime > 20) alerts.push({ text: `第 ${i + 1} 天會超過預定結束時間 ${dur(r.overtime)}`, day: i });
+    else if (ALERT[trip.pace].includes(r.fatigue)) alerts.push({ text: `第 ${i + 1} 天${FATIGUE_LABEL[r.fatigue]}（約 ${(r.steps / 10000).toFixed(1)} 萬步）`, day: i });
+    const closed = r.items.filter((it) => it.kind === 'spot' && it.notes.some((n) => n.level === 'warn' && n.text.includes('公休')));
+    for (const it of closed) if (it.kind === 'spot') alerts.push({ text: `${it.spot.nameZh} 在第 ${i + 1} 天公休`, day: i });
+  });
+  for (let i = 1; i < results.length; i++) {
+    const heavy = (r: DayResult) => r.fatigue === 'tiring' || r.fatigue === 'exhausting';
+    if (heavy(results[i - 1]) && heavy(results[i]) && trip.pace !== 'packed')
+      alerts.push({ text: `第 ${i}、${i + 1} 天連續偏累，${i + 2 <= trip.days ? `第 ${i + 2} 天` : '之後'}排輕鬆一點` });
+  }
+  const mustLeft = pool.filter((s) => s.status === 'must').length;
+  if (plan && mustLeft) alerts.push({ text: `還有 ${mustLeft} 個必去景點沒排進去` });
+
+  return (
+    <section className="view itinerary">
+      <div className="panel trip-bar">
+        <div className="tb-grid">
+          <label>
+            出發日期
+            <input type="date" value={trip.startDate} onChange={(e) => setTrip({ startDate: e.target.value })} />
+          </label>
+          <div className="field">
+            <span>天數</span>
+            <div className="stepper">
+              <button aria-label="少一天" disabled={trip.days <= 1} onClick={() => setTrip({ days: trip.days - 1 })}>
+                <Minus />
+              </button>
+              <b>{trip.days}</b>
+              <button
+                aria-label="多一天"
+                disabled={trip.days >= 21}
+                onClick={() => setTrip({ days: trip.days + 1 })}
+              >
+                <Plus />
+              </button>
+            </div>
+          </div>
+          <label>
+            第一天幾點開始玩
+            <input type="time" value={trip.arriveTime} onChange={(e) => setTrip({ arriveTime: e.target.value || '14:00' })} />
+          </label>
+          <label>
+            最後一天幾點結束
+            <input type="time" value={trip.leaveTime} onChange={(e) => setTrip({ leaveTime: e.target.value || '12:00' })} />
+          </label>
+        </div>
+        <div className="field">
+          <span>節奏</span>
+          <div className="seg pace" role="radiogroup" aria-label="節奏">
+            {(Object.keys(PACE) as Pace[]).map((p) => (
+              <button key={p} role="radio" aria-checked={trip.pace === p} onClick={() => setTrip({ pace: p })}>
+                {PACE[p].label}
+                <small>
+                  {PACE[p].start}–{PACE[p].end}
+                </small>
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="hint">第一天：落地、入境、到飯店放行李大約要 2~3 小時。最後一天：在機場要提早 2 小時，加上到機場的交通時間。</p>
+        <button className="primary wide" disabled={!candidates} onClick={build}>
+          <Wand2 aria-hidden />
+          {plan ? '重新自動排行程' : '自動排行程'}
+        </button>
+        {stale && <p className="warn-text">旅行設定改過了，按「重新自動排行程」套用（你手動調整的順序會被覆蓋）。</p>}
+        {!candidates && <p className="hint">先到「分類」把景點標成必去或可去。</p>}
+      </div>
+
+      {plan && (
+        <>
+          <div className="overview" aria-label="每天的疲勞度">
+            {results.map((r, i) => (
+              <a key={i} href={`#day-${i + 1}`} className={`ov f-${r.fatigue}`} onClick={(e) => (e.preventDefault(), document.getElementById(`day-${i + 1}`)?.scrollIntoView({ behavior: 'smooth' }))}>
+                <span className="ov-day" style={{ background: dayColor(i) }}>
+                  {i + 1}
+                </span>
+                <span className="ov-bar">
+                  <i style={{ height: `${Math.max(6, r.score)}%` }} />
+                </span>
+                <span className="ov-lbl">{days[i].length ? FATIGUE_LABEL[r.fatigue] : '空'}</span>
+              </a>
+            ))}
+          </div>
+
+          {alerts.length > 0 && (
+            <ul className="alerts">
+              {alerts.map((a, k) => (
+                <li key={k}>
+                  <AlertTriangle aria-hidden />
+                  {a.text}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {infos.map((info, i) => (
+            <Day
+              key={i}
+              info={info}
+              spots={days[i]}
+              r={results[i]}
+              total={trip.days}
+              pace={trip.pace}
+              open={open}
+              setOpen={setOpen}
+              onMove={(id, to, idx) => moveInPlan(id, to, idx)}
+              onReorder={() => reorder(i)}
+              onLighten={() => lighten(i)}
+              onMap={() => showDayOnMap(i)}
+            />
+          ))}
+
+          <div className="panel pool">
+            <h2>還沒排進去（{pool.length}）</h2>
+            {pool.length === 0 ? (
+              <p className="hint">必去和可去的景點都排進行程了。</p>
+            ) : (
+              <ul>
+                {pool.map((s) => (
+                  <li key={s.id}>
+                    <span className={`dot s-${s.status}`} />
+                    <span className="nm">
+                      {s.nameZh}
+                      <small>
+                        {s.city}
+                        {s.area}，{s.status === 'must' ? '必去' : '可去'}
+                      </small>
+                    </span>
+                    <select aria-label={`把 ${s.nameZh} 加到`} value="" onChange={(e) => moveInPlan(s.id, Number(e.target.value))}>
+                      <option value="" disabled>
+                        加到…
+                      </option>
+                      {infos.map((d, k) => (
+                        <option key={k} value={k}>
+                          第 {k + 1} 天{d.date ? ` ${dateLabel(d.date)}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Day(props: {
+  info: DayInfo;
+  spots: Spot[];
+  r: DayResult;
+  total: number;
+  pace: Pace;
+  open: string | null;
+  setOpen: (id: string | null) => void;
+  onMove: (id: string, day: number, index?: number) => void;
+  onReorder: () => void;
+  onLighten: () => void;
+  onMap: () => void;
+}) {
+  const { info, spots, r, total, pace, open, setOpen, onMove } = props;
+  const i = info.index;
+  const areas = [...new Set(spots.map((s) => s.area))].slice(0, 3).join('、');
+  const color = dayColor(i);
+  const heavy = ALERT[pace].includes(r.fatigue) || r.overtime > 30;
+  const tag = i === 0 && total > 1 ? '抵達日' : i === total - 1 && total > 1 ? '回程日' : null;
+
+  return (
+    <article className="day" id={`day-${i + 1}`} style={{ '--day': color } as React.CSSProperties}>
+      <header className="day-head">
+        <div className="day-title">
+          <span className="day-no">{i + 1}</span>
+          <div>
+            <h3>
+              第 {i + 1} 天{info.date && <small> {dateLabel(info.date)}</small>}
+              {tag && <em>{tag}</em>}
+            </h3>
+            <p>{areas || '還沒有安排'}</p>
+          </div>
+        </div>
+        {spots.length > 0 && (
+          <dl className="day-stats">
+            <div>
+              <dt>時間</dt>
+              <dd>
+                {fmt(info.start)}–{fmt(r.finish)}
+              </dd>
+            </div>
+            <div>
+              <dt>步數</dt>
+              <dd>{(r.steps / 10000).toFixed(1)} 萬</dd>
+            </div>
+            <div>
+              <dt>疲勞</dt>
+              <dd className={`fat f-${r.fatigue}`}>{FATIGUE_LABEL[r.fatigue]}</dd>
+            </div>
+          </dl>
+        )}
+      </header>
+
+      {spots.length === 0 ? (
+        <p className="day-empty">
+          {info.end - info.start < 60 ? '這天時間太短，直接前往機場。' : '自由活動，可以從下方「還沒排進去」加景點，或留給購物、休息。'}
+        </p>
+      ) : (
+        <ol className="timeline">
+          {r.items.map((it, k) => {
+            if (it.kind === 'meal')
+              return (
+                <li key={`m${k}`} className="tl-meal">
+                  <time>{fmt(it.at)}</time>
+                  <span>
+                    <Utensils aria-hidden />
+                    {it.meal === 'lunch' ? '午餐' : '晚餐'}，在附近找（約 {dur(it.minutes)}）
+                  </span>
+                </li>
+              );
+            const s = it.spot;
+            const idx = spots.indexOf(s);
+            const prev = idx > 0 ? spots[idx - 1] : null;
+            return (
+              <li key={s.id} className="tl-stop-wrap">
+                {it.leg && prev && (
+                  <div className="tl-leg">
+                    {it.leg.mode === 'walk' ? <Footprints aria-hidden /> : <TrainFront aria-hidden />}
+                    <span>
+                      {it.leg.mode === 'walk' ? '步行' : '搭車約'} {dur(it.leg.minutes)}
+                    </span>
+                    <a href={gmLeg(prev, s, it.leg.mode === 'walk' ? 'walking' : 'transit')} target="_blank" rel="noopener">
+                      路線
+                    </a>
+                  </div>
+                )}
+                <div className={`tl-stop s-${s.status}`}>
+                  <time>{fmt(it.arrive)}</time>
+                  <button className="tl-main" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)}>
+                    <span className="nm">
+                      {s.nameZh}
+                      {it.meal && <small className="meal-tag">{it.meal === 'lunch' ? '午餐' : '晚餐'}</small>}
+                    </span>
+                    <span className="meta">
+                      {s.status === 'maybe' ? '可去，' : ''}停留到 {fmt(it.leave)}
+                    </span>
+                    {it.notes.map((n, j) => (
+                      <span key={j} className={`note ${n.level}`}>
+                        {n.level === 'warn' ? <AlertTriangle aria-hidden /> : <Info aria-hidden />}
+                        {n.text}
+                      </span>
+                    ))}
+                  </button>
+                  {open === s.id && (
+                    <div className="tl-tools">
+                      <button aria-label="往前" disabled={idx === 0} onClick={() => onMove(s.id, i, idx - 1)}>
+                        <ArrowUp />
+                      </button>
+                      <button aria-label="往後" disabled={idx === spots.length - 1} onClick={() => onMove(s.id, i, idx + 1)}>
+                        <ArrowDown />
+                      </button>
+                      <select aria-label="移到別天" value={i} onChange={(e) => onMove(s.id, Number(e.target.value))}>
+                        {Array.from({ length: total }, (_, k) => (
+                          <option key={k} value={k}>
+                            {k === i ? `第 ${k + 1} 天（目前）` : `移到第 ${k + 1} 天`}
+                          </option>
+                        ))}
+                      </select>
+                      <a className="btn" href={gmNavigate(s)} target="_blank" rel="noopener">
+                        <Navigation aria-hidden />
+                        導航
+                      </a>
+                      <button className="ghost" onClick={() => onMove(s.id, -1)}>
+                        <X aria-hidden />
+                        移出行程
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+          <li className="tl-end">
+            <time>{fmt(r.finish)}</time>
+            <span>
+              {r.overtime > 0 ? `比預定的 ${fmt(info.end)} 晚了 ${dur(r.overtime)}` : `結束，回住宿（預定 ${fmt(info.end)} 前）`}
+            </span>
+          </li>
+          {!r.overtime && info.end - r.finish >= 120 && (
+            <li className="tl-free">
+              還有約 {dur(Math.floor((info.end - r.finish) / 30) * 30)} 空檔，可以到<a href="#list">清單</a>找附近景點，或留著慢慢逛街
+            </li>
+          )}
+        </ol>
+      )}
+
+      {spots.length > 0 && (
+        <footer className="day-foot">
+          <button onClick={props.onMap}>
+            <MapIcon aria-hidden />
+            地圖
+          </button>
+          {spots.length > 2 && (
+            <button onClick={props.onReorder}>
+              <Shuffle aria-hidden />
+              重新排順序
+            </button>
+          )}
+          {heavy && (
+            <button className="warn-btn" onClick={props.onLighten}>
+              <Sparkles aria-hidden />
+              減輕這天
+            </button>
+          )}
+        </footer>
+      )}
+    </article>
+  );
+}
+

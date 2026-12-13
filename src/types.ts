@@ -21,6 +21,8 @@ export interface Spot {
   reservation: string | null;
   closedDays: string | null;
   bestTime: string | null;
+  /** 營業時間，例如「9:00-17:00」；舊資料沒有 */
+  openHours?: string | null;
   lat: number;
   lng: number;
   /** ai = 座標為 AI 估計；verified = 已用地圖資料核對；manual = 使用者手動確認 */
@@ -60,6 +62,18 @@ export interface Trip {
   startDate: string;
   days: number;
   pace: Pace;
+  /** 第一天幾點開始玩（落地、到飯店放行李之後），HH:MM */
+  arriveTime: string;
+  /** 最後一天幾點要結束（出發去機場），HH:MM */
+  leaveTime: string;
+}
+
+/** 行程：每天依序排列的景點 id */
+export interface Plan {
+  days: string[][];
+  builtAt: number;
+  /** 排程當下的旅行設定，用來提示「設定改了，要不要重排」 */
+  key: string;
 }
 
 export interface Settings {

@@ -131,3 +131,8 @@ export async function saveFile(name: string, content: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   return 'downloaded';
 }
+
+/** 兩個景點之間的導航（大眾運輸可以用，因為只有起點和終點） */
+export function gmLeg(from: Place, to: Place, mode: TravelMode) {
+  return `https://www.google.com/maps/dir/?api=1&origin=${q(from)}&destination=${q(to)}&travelmode=${mode}`;
+}

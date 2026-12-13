@@ -1,0 +1,236 @@
+import type { Spot, Trip } from '../types';
+import { distanceKm } from '../geo';
+import { mentionCount } from '../components/SpotInfo';
+import { PACE, closedWeekdays, dayInfos, legBetween, type DayInfo } from './time';
+import { computeDay, orderDay } from './schedule';
+
+/** 一個景點大約佔用多少分鐘（停留 + 平均交通） */
+const loadOf = (s: Spot, mult: number) => s.stayMinutes * mult + 20;
+
+/** 一天扣掉吃飯後真正能逛的分鐘數 */
+function capacityOf(d: DayInfo) {
+  let cap = d.end - d.start;
+  if (d.start < 13 * 60 && d.end > 12 * 60 + 30) cap -= 60;
+  if (d.end >= 19 * 60) cap -= 75;
+  return Math.max(0, cap);
+}
+
+/** 點到一群點的距離：到最近那個成員（沿著一條街分布的景點也能串在一起） */
+const distTo = (s: Spot, group: Spot[]) => Math.min(...group.map((g) => distanceKm(s, g)));
+
+const centroid = (g: Spot[]) => ({ lat: g.reduce((a, s) => a + s.lat, 0) / g.length, lng: g.reduce((a, s) => a + s.lng, 0) / g.length });
+
+/** 從最邊緣的點開始，往旁邊抓最近的點，直到這天塞滿 */
+function grow(pool: Spot[], cap: number, mult: number): Spot[] {
+  if (!pool.length) return [];
+  const c = centroid(pool);
+  const seed = pool.reduce((a, b) => (distanceKm(b, c) > distanceKm(a, c) ? b : a));
+  const group = [seed];
+  let load = loadOf(seed, mult);
+  for (;;) {
+    const cands = pool
+      .filter((s) => !group.includes(s))
+      .map((s) => ({ s, d: distTo(s, group) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 4);
+    // 太遠的（例如京都跟大阪）不要排在同一天
+    const pick = cands.find(({ s, d }) => d <= 12 && load + loadOf(s, mult) + legBetween(group[group.length - 1], s).minutes <= cap);
+    if (!pick) break;
+    group.push(pick.s);
+    load += loadOf(pick.s, mult) + legBetween(group[group.length - 2], pick.s).minutes - 20;
+  }
+  return group;
+}
+
+const loadSum = (g: Spot[], mult: number) => g.reduce((a, s) => a + loadOf(s, mult), 0);
+
+/** 這一群景點排在這天，有幾個剛好公休 */
+const conflicts = (g: Spot[], d: DayInfo) => (d.date ? g.filter((s) => closedWeekdays(s.closedDays).days.has(d.date!.getDay())).length : 0);
+
+/**
+ * 自動排行程：
+ * 1. 必去景點依地理位置分群，每天一群（先排可以玩整天的日子，抵達日與回程日時間短，最後才排）
+ * 2. 放不下的必去景點塞到最近的那天（會顯示超時）
+ * 3. 空出來的日子與剩餘時間，用「可去」景點補上（被越多文章推薦的優先）
+ * 4. 時間長度相近的日子互換，避開公休日
+ * 5. 每天各自排出最順的順序
+ */
+export function buildPlan(spots: Spot[], trip: Trip): string[][] {
+  const mult = PACE[trip.pace].stay;
+  const infos = dayInfos(trip);
+  const caps = infos.map(capacityOf);
+  const groups: Spot[][] = infos.map(() => []);
+  const buildOrder = infos.map((d) => d.index).sort((a, b) => caps[b] - caps[a]);
+
+  let must = spots.filter((s) => s.status === 'must');
+  for (const i of buildOrder) {
+    if (!must.length) break;
+    if (caps[i] < 60) continue;
+    groups[i] = grow(must, caps[i], mult);
+    must = must.filter((s) => !groups[i].includes(s));
+  }
+  // 放不下的必去：放到最近、還算有空的那天
+  for (const s of must) {
+    let best = -1;
+    let bestScore = Infinity;
+    groups.forEach((g, i) => {
+      if (caps[i] < 60 && infos.length > 1) return;
+      const over = Math.max(0, loadSum(g, mult) + loadOf(s, mult) - caps[i]);
+      const score = (g.length ? distTo(s, g) : 8) * 10 + over;
+      if (score < bestScore) [best, bestScore] = [i, score];
+    });
+    groups[Math.max(0, best)].push(s);
+  }
+
+  // 可去：先補空的日子，再補有剩餘時間的日子
+  let maybe = spots
+    .filter((s) => s.status === 'maybe')
+    .sort((a, b) => mentionCount(b) - mentionCount(a) || a.stayMinutes - b.stayMinutes);
+  for (const i of buildOrder) {
+    if (groups[i].length || caps[i] < 60 || !maybe.length) continue;
+    groups[i] = grow(maybe, caps[i], mult);
+    maybe = maybe.filter((s) => !groups[i].includes(s));
+  }
+  for (const s of maybe) {
+    let best = -1;
+    let bestD = 4; // 距離 4 公里以內才順路
+    groups.forEach((g, i) => {
+      if (!g.length) return;
+      const d = distTo(s, g);
+      if (d < bestD && loadSum(g, mult) + loadOf(s, mult) <= caps[i]) [best, bestD] = [i, d];
+    });
+    if (best >= 0) groups[best].push(s);
+  }
+
+  // 避開公休：容量差不多的兩天互換整群
+  for (let pass = 0; pass < 3; pass++) {
+    for (let a = 0; a < groups.length; a++) {
+      for (let b = a + 1; b < groups.length; b++) {
+        if (Math.abs(caps[a] - caps[b]) > 60) continue;
+        const now = conflicts(groups[a], infos[a]) + conflicts(groups[b], infos[b]);
+        const swapped = conflicts(groups[b], infos[a]) + conflicts(groups[a], infos[b]);
+        if (swapped < now) [groups[a], groups[b]] = [groups[b], groups[a]];
+      }
+    }
+  }
+
+  const ordered = groups.map((g, i) => orderDay(g, infos[i], trip.pace));
+  const pool = spots.filter((s) => s.status === 'maybe' && !ordered.some((g) => g.includes(s)));
+  return balance(ordered, pool, infos, trip).map((g, i) => orderDay(g, infos[i], trip.pace).map((s) => s.id));
+}
+
+/** 各種步調下，一天的疲勞度希望不要超過多少 */
+const FATIGUE_TARGET = { relaxed: 45, normal: 62, packed: 78 } as const;
+
+/**
+ * 一天的成本：交通時間 + 懲罰（超時、關門、公休、時段不合）
+ * + 疲勞的平方（讓每天累的程度平均）+ 超過步調目標的疲勞
+ */
+function dayCost(g: Spot[], info: DayInfo, trip: Trip) {
+  if (!g.length) return 0;
+  const r = computeDay(g, info, trip.pace);
+  const over = Math.max(0, r.score - FATIGUE_TARGET[trip.pace]);
+  return r.travelMin + r.penalty + 0.02 * r.score ** 2 + 4 * over;
+}
+
+/** 排進行程的「可去」景點有多少價值（越多文章推薦越值得去） */
+const maybeValue = (s: Spot) => 80 + 30 * mentionCount(s);
+
+/** 拿掉景點後重新排順序（景點不多時才做，避免太慢） */
+const tidy = (g: Spot[], info: DayInfo, trip: Trip) => (g.length <= 8 ? orderDay(g, info, trip.pace) : g);
+
+/** 把景點插到這天最好的位置 */
+function bestInsert(g: Spot[], s: Spot, info: DayInfo, trip: Trip) {
+  let best = [...g, s];
+  let bestC = dayCost(best, info, trip);
+  for (let k = 0; k < g.length; k++) {
+    const t = [...g.slice(0, k), s, ...g.slice(k)];
+    const c = dayCost(t, info, trip);
+    if (c < bestC) [best, bestC] = [t, c];
+  }
+  return { list: best, cost: bestC };
+}
+
+/**
+ * 平衡各天：反覆嘗試「把一個景點換到別天」「兩天互換一個景點」「把可去景點加進來或拿掉」，
+ * 只要整體成本變低就採用。跨城市的移動會大幅增加交通時間，所以自然不會被選上。
+ */
+function balance(groups: Spot[][], pool: Spot[], infos: DayInfo[], trip: Trip): Spot[][] {
+  const g = groups.map((x) => [...x]);
+  const cost = g.map((x, i) => dayCost(x, infos[i], trip));
+  const usable = infos.map((d) => d.end - d.start >= 60);
+  let rest = [...pool];
+  const deadline = performance.now() + 400;
+  for (let pass = 0, improved = true; improved && pass < 40 && performance.now() < deadline; pass++) {
+    improved = false;
+    for (let a = 0; a < g.length; a++) {
+      for (const s of [...g[a]]) {
+        // 這一輪前面的步驟可能已經把它移走了
+        if (!g[a].includes(s)) continue;
+        const fromList = tidy(g[a].filter((x) => x !== s), infos[a], trip);
+        const fromCost = dayCost(fromList, infos[a], trip);
+        // 移到別天
+        let best: { b: number; list: Spot[]; cost: number; gain: number } | null = null;
+        for (let b = 0; b < g.length; b++) {
+          if (b === a || !usable[b]) continue;
+          const ins = bestInsert(g[b], s, infos[b], trip);
+          const gain = cost[a] + cost[b] - fromCost - ins.cost;
+          if (gain > 1 && (!best || gain > best.gain)) best = { b, list: ins.list, cost: ins.cost, gain };
+        }
+        // 可去景點：拿掉是否更好
+        if (s.status === 'maybe') {
+          const gain = cost[a] - fromCost - maybeValue(s);
+          if (gain > 1 && (!best || gain > best.gain)) best = { b: -1, list: [], cost: 0, gain };
+        }
+        if (!best) continue;
+        g[a] = fromList;
+        cost[a] = fromCost;
+        if (best.b >= 0) {
+          g[best.b] = best.list;
+          cost[best.b] = best.cost;
+        } else rest.push(s);
+        improved = true;
+      }
+    }
+    // 還沒排進去的可去景點：加進來是否值得
+    for (const s of [...rest]) {
+      let best: { b: number; list: Spot[]; cost: number; gain: number } | null = null;
+      for (let b = 0; b < g.length; b++) {
+        if (!usable[b]) continue;
+        const ins = bestInsert(g[b], s, infos[b], trip);
+        const gain = maybeValue(s) - (ins.cost - cost[b]);
+        if (gain > 1 && (!best || gain > best.gain)) best = { b, list: ins.list, cost: ins.cost, gain };
+      }
+      if (!best) continue;
+      g[best.b] = best.list;
+      cost[best.b] = best.cost;
+      rest = rest.filter((x) => x !== s);
+      improved = true;
+    }
+    // 兩天互換一個景點
+    for (let a = 0; a < g.length; a++) {
+      for (let b = a + 1; b < g.length; b++) {
+        if (!usable[a] || !usable[b]) continue;
+        // 每換一次就重新從頭找，避免拿到已經換走的景點
+        for (let swapped = true; swapped; ) {
+          swapped = false;
+          search: for (const x of g[a]) {
+            for (const y of g[b]) {
+              const na = bestInsert(tidy(g[a].filter((s) => s !== x), infos[a], trip), y, infos[a], trip);
+              const nb = bestInsert(tidy(g[b].filter((s) => s !== y), infos[b], trip), x, infos[b], trip);
+              if (cost[a] + cost[b] - na.cost - nb.cost > 1) {
+                [g[a], g[b], cost[a], cost[b]] = [na.list, nb.list, na.cost, nb.cost];
+                improved = swapped = true;
+                break search;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return g;
+}
+
+/** 用來判斷旅行設定有沒有在排程後被改過 */
+export const planKey = (t: Trip) => JSON.stringify([t.days, t.startDate, t.pace, t.arriveTime, t.leaveTime]);

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Article, Settings, Spot, Status, Trip } from './types';
+import type { Article, Plan, Settings, Spot, Status, Trip } from './types';
 import type { UsageEntry } from './cost';
 import { distanceKm, normalizeName } from './geo';
 
@@ -37,11 +37,16 @@ interface State {
   undo: () => void;
   updateSpot: (id: string, patch: Partial<Spot>) => void;
   removeSpot: (id: string) => void;
-  importAll: (data: Pick<State, 'trip' | 'articles' | 'spots'>) => void;
+  plan: Plan | null;
+  setPlan: (p: Plan | null) => void;
+  /** 把景點移到第 day 天的第 index 個位置；day = -1 代表移出行程 */
+  moveInPlan: (id: string, day: number, index?: number) => void;
+  setDay: (day: number, ids: string[]) => void;
+  importAll: (data: Pick<State, 'trip' | 'articles' | 'spots'> & { plan?: Plan | null }) => void;
   reset: () => void;
 }
 
-const defaultTrip: Trip = { name: '我的日本旅行', startDate: '', days: 5, pace: 'normal' };
+const defaultTrip: Trip = { name: '我的日本旅行', startDate: '', days: 5, pace: 'normal', arriveTime: '14:00', leaveTime: '12:00' };
 
 export const useStore = create<State>()(
   persist(
@@ -52,6 +57,26 @@ export const useStore = create<State>()(
       spots: [],
       history: [],
       usage: [],
+      plan: null,
+
+      setPlan: (plan) => set({ plan }),
+      moveInPlan: (id, day, index) => {
+        const plan = get().plan;
+        if (!plan) return;
+        const days = plan.days.map((d) => d.filter((x) => x !== id));
+        // 天數加長後，新的日子還沒有陣列
+        while (day >= 0 && days.length <= day) days.push([]);
+        if (day >= 0) days[day].splice(index ?? days[day].length, 0, id);
+        set({ plan: { ...plan, days } });
+      },
+      setDay: (day, ids) => {
+        const plan = get().plan;
+        if (!plan) return;
+        const days = [...plan.days];
+        while (days.length <= day) days.push([]);
+        days[day] = ids;
+        set({ plan: { ...plan, days } });
+      },
 
       addUsage: (u) => {
         set({ usage: [...get().usage, { ...u, id: uid(), at: Date.now() }] });
@@ -128,17 +153,18 @@ export const useStore = create<State>()(
       updateSpot: (id, patch) => set({ spots: get().spots.map((x) => (x.id === id ? { ...x, ...patch } : x)) }),
       removeSpot: (id) => set({ spots: get().spots.filter((x) => x.id !== id) }),
 
-      importAll: (data) => set({ trip: data.trip, articles: data.articles, spots: data.spots, history: [] }),
-      reset: () => set({ trip: defaultTrip, articles: [], spots: [], history: [] }),
+      importAll: (data) =>
+        set({ trip: { ...defaultTrip, ...data.trip }, articles: data.articles, spots: data.spots, plan: data.plan ?? null, history: [] }),
+      reset: () => set({ trip: defaultTrip, articles: [], spots: [], plan: null, history: [] }),
     }),
     {
       name: 'trip-planner-v1',
       version: 1,
-      partialize: (s) => ({ trip: s.trip, settings: s.settings, articles: s.articles, spots: s.spots, usage: s.usage }),
-      // 舊版設定沒有 useJina，補上預設值
+      partialize: (s) => ({ trip: s.trip, settings: s.settings, articles: s.articles, spots: s.spots, usage: s.usage, plan: s.plan }),
+      // 舊版資料缺少的新欄位，補上預設值
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;
-        return { ...current, ...p, settings: { ...current.settings, ...p.settings } };
+        return { ...current, ...p, settings: { ...current.settings, ...p.settings }, trip: { ...current.trip, ...p.trip } };
       },
     },
   ),
