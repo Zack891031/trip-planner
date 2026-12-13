@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import type { BetaMessageParam, BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type { BetaContentBlockParam, BetaMessageParam, BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { z } from 'zod';
 import { CATEGORIES, type Spot } from './types';
 
@@ -54,7 +54,9 @@ const EXTRACT_SYSTEM = `你是日本自由行的規劃助手。使用者會給�
 - 文章中負評或作者說不推薦的地點，仍然收錄，但在 summary 註明作者評價不佳。
 - nameJa 請用日文官方名稱，座標請盡量精確（會用來畫地圖和排路線）。
 - 如果地點與「已存在的景點」清單中某項是同一個地方，nameJa 必須和清單中的寫法完全一致，方便合併。
-- 所有說明一律使用繁體中文（台灣用語）。`;
+- 所有說明一律使用繁體中文（台灣用語）。
+- 內容可能是網頁轉成的文字（含選單、廣告、留言）或手機截圖，只根據文章本文與留言中實際推薦的地點萃取。
+- 如果拿到的不是旅遊文章（例如登入頁、驗證頁、錯誤頁），articleTitle 寫「無法讀取」，spots 回傳空陣列。`;
 
 function extractText(content: { type: string }[]) {
   return content
@@ -67,7 +69,7 @@ async function runParsed<T>(
   apiKey: string,
   model: string,
   system: string,
-  userContent: string,
+  userContent: string | BetaContentBlockParam[],
   format: ReturnType<typeof betaZodOutputFormat<z.ZodType<T>>>,
   tools?: BetaToolUnion[],
 ): Promise<T> {
@@ -102,31 +104,44 @@ async function runParsed<T>(
 
 export type ExtractedSpot = Omit<Spot, 'id' | 'createdAt' | 'status' | 'geo'>;
 
+export const UNREADABLE = '無法讀取';
+
 export async function extractSpots(opts: {
   apiKey: string;
   model: string;
   articleId: string;
-  text: string;
+  /** 文章文字（貼上或由讀取服務取得） */
+  text?: string;
   url?: string;
+  /** 截圖（base64 JPEG） */
+  images?: string[];
+  /** 沒有文字時，讓 Claude 自己用 web_fetch 讀網址 */
+  fetchUrl?: boolean;
   existing: Pick<Spot, 'nameZh' | 'nameJa'>[];
 }): Promise<{ title: string; spots: ExtractedSpot[] }> {
   const existing = opts.existing.length
     ? opts.existing.map((s) => `- ${s.nameZh}（${s.nameJa}）`).join('\n')
     : '（目前沒有）';
-  const body = opts.text.trim()
-    ? `<article${opts.url ? ` url="${opts.url}"` : ''}>\n${opts.text}\n</article>`
-    : `請先用 web_fetch 讀取這篇文章：${opts.url}\n讀不到內容的話，spots 回傳空陣列，articleTitle 寫「無法讀取」。`;
-  const tools: BetaToolUnion[] | undefined =
-    !opts.text.trim() && opts.url ? [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 2 }] : undefined;
+  const head = `已存在的景點：\n${existing}\n\n`;
+  let content: string | BetaContentBlockParam[];
+  let tools: BetaToolUnion[] | undefined;
+  if (opts.images?.length) {
+    content = [
+      ...opts.images.map(
+        (data): BetaContentBlockParam => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }),
+      ),
+      { type: 'text', text: `${head}以上是一篇旅遊文章的手機截圖（依順序，長截圖已切成多段且有少量重疊）。請萃取其中的地點。` },
+    ];
+  } else if (opts.text?.trim()) {
+    content = `${head}<article${opts.url ? ` url="${opts.url}"` : ''}>\n${opts.text}\n</article>`;
+  } else if (opts.url && opts.fetchUrl) {
+    content = `${head}請先用 web_fetch 讀取這篇文章：${opts.url}\n讀不到內容的話，articleTitle 寫「${UNREADABLE}」，spots 回傳空陣列。`;
+    tools = [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 2 }];
+  } else {
+    throw new Error('沒有可以讀的內容');
+  }
 
-  const out = await runParsed(
-    opts.apiKey,
-    opts.model,
-    EXTRACT_SYSTEM,
-    `已存在的景點：\n${existing}\n\n${body}`,
-    betaZodOutputFormat(ExtractOut),
-    tools,
-  );
+  const out = await runParsed(opts.apiKey, opts.model, EXTRACT_SYSTEM, content, betaZodOutputFormat(ExtractOut), tools);
   return {
     title: out.articleTitle,
     spots: out.spots.map(({ quote, ...s }) => ({

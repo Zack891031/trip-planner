@@ -95,6 +95,14 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
         </label>
       </div>
 
+      <h2>讀取連結</h2>
+      <label className="check">
+        <input type="checkbox" checked={settings.useJina} onChange={(e) => setSettings({ useJina: e.target.checked })} />
+        <span>
+          先用 Jina Reader 讀取網頁（免費、較快、也較能讀到 Dcard）。文章網址會送到 r.jina.ai 這個第三方服務；關閉後改由 Claude 自己讀，費用稍高、成功率較低。
+        </span>
+      </label>
+
       <h2>資料</h2>
       <p className="hint">資料存在這台裝置的瀏覽器裡。換手機或清除瀏覽器前，記得先匯出備份。</p>
       <div className="row">

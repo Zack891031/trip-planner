@@ -1,50 +1,187 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { describeError, extractSpots } from '../ai';
+import { UNREADABLE, describeError, extractSpots } from '../ai';
+import { ReadError, findUrl, needsScreenshot, prepareScreenshots, readViaJina } from '../reader';
 import { SAMPLE_SPOTS } from '../sample';
+import type { Article } from '../types';
 
-export function Articles({ toast, goTriage }: { toast: (t: string, k?: 'ok' | 'err') => void; goTriage: () => void }) {
+type Mode = 'link' | 'images' | 'text';
+const MODES: [Mode, string][] = [
+  ['link', '貼連結'],
+  ['images', '傳截圖'],
+  ['text', '貼全文'],
+];
+
+const shortUrl = (u: string) => u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 48);
+const SCREENSHOT_TIP = '這個網站擋下了讀取。請在手機上把文章截圖（可用長截圖），改用「傳截圖」。';
+
+export function Articles({
+  toast,
+  goTriage,
+  shared,
+  clearShared,
+}: {
+  toast: (t: string, k?: 'ok' | 'err') => void;
+  goTriage: () => void;
+  shared: string | null;
+  clearShared: () => void;
+}) {
   const { articles, settings, spots, addArticle, updateArticle, removeArticle, mergeSpots } = useStore();
+  const [mode, setMode] = useState<Mode>('link');
+  const [link, setLink] = useState('');
   const [text, setText] = useState('');
-  const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
+  const [textUrl, setTextUrl] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState<{ id: string; stage: string } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  async function run(articleId: string, body: string, link?: string) {
-    setBusy(articleId);
+  const existing = () => useStore.getState().spots;
+
+  function finish(id: string, out: Awaited<ReturnType<typeof extractSpots>>, patch: Partial<Article> = {}) {
+    const r = mergeSpots(out.spots);
+    updateArticle(id, { title: out.title, extractedAt: Date.now(), spotCount: out.spots.length, error: undefined, ...patch });
+    toast(
+      out.spots.length
+        ? `找到 ${out.spots.length} 個地點：新增 ${r.added} 個${r.merged ? `，${r.merged} 個與既有景點合併` : ''}`
+        : '這篇文章裡沒有找到具體地點',
+    );
+  }
+
+  function fail(id: string, msg: string) {
+    updateArticle(id, { error: msg });
+    toast(msg, 'err');
+  }
+
+  function needKey() {
+    if (settings.apiKey) return false;
+    toast('請先到「設定」輸入 Claude API 金鑰', 'err');
+    return true;
+  }
+
+  /** 網址 → 先用 Jina Reader 讀，讀不到再請 Claude 自己讀，都失敗就建議截圖 */
+  async function importLink(url: string, articleId?: string) {
+    if (needsScreenshot(url)) {
+      toast('小紅書、IG、FB 需要登入才看得到內容，請改用「傳截圖」', 'err');
+      setMode('images');
+      return;
+    }
+    const id = articleId ?? addArticle({ title: shortUrl(url), url, text: '', kind: 'link' });
     try {
-      const out = await extractSpots({
-        apiKey: settings.apiKey,
-        model: settings.model,
-        articleId,
-        text: body,
-        url: link,
-        existing: useStore.getState().spots,
-      });
-      const r = mergeSpots(out.spots);
-      updateArticle(articleId, { title: out.title, extractedAt: Date.now(), spotCount: out.spots.length, error: undefined });
-      toast(`找到 ${out.spots.length} 個地點：新增 ${r.added} 個，${r.merged} 個與既有景點合併`);
+      let text = '';
+      if (settings.useJina) {
+        setBusy({ id, stage: '讀取網頁中…' });
+        try {
+          const r = await readViaJina(url);
+          text = r.text;
+          updateArticle(id, { text, title: r.title || shortUrl(url), fetchedBy: 'jina' });
+        } catch (e) {
+          if (!(e instanceof ReadError) && !(e instanceof TypeError)) throw e;
+        }
+      }
+      setBusy({ id, stage: text ? 'AI 萃取景點中…' : 'AI 讀取網頁並萃取中…' });
+      let out = await extractSpots({ apiKey: settings.apiKey, model: settings.model, articleId: id, text, url, fetchUrl: !text, existing: existing() });
+      let fetchedBy: Article['fetchedBy'] = text ? 'jina' : 'claude';
+      if (out.title === UNREADABLE && text) {
+        // 讀取服務拿到的是驗證頁之類的內容，換 Claude 自己讀一次
+        setBusy({ id, stage: 'AI 讀取網頁並萃取中…' });
+        out = await extractSpots({ apiKey: settings.apiKey, model: settings.model, articleId: id, url, fetchUrl: true, existing: existing() });
+        fetchedBy = 'claude';
+        updateArticle(id, { text: '' });
+      }
+      if (out.title === UNREADABLE) return fail(id, SCREENSHOT_TIP);
+      finish(id, out, { fetchedBy });
     } catch (e) {
-      const msg = describeError(e);
-      updateArticle(articleId, { error: msg });
-      toast(msg, 'err');
+      fail(id, describeError(e));
     } finally {
       setBusy(null);
     }
   }
 
+  async function importText(body: string, url?: string, articleId?: string) {
+    const id = articleId ?? addArticle({ title: body.slice(0, 24), url, text: body, kind: 'text' });
+    setBusy({ id, stage: 'AI 萃取景點中…' });
+    try {
+      finish(id, await extractSpots({ apiKey: settings.apiKey, model: settings.model, articleId: id, text: body, url, existing: existing() }));
+    } catch (e) {
+      fail(id, describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function importImages(list: File[]) {
+    const id = addArticle({ title: `${list.length} 張截圖`, text: '', kind: 'images' });
+    setBusy({ id, stage: '處理截圖中…' });
+    try {
+      const images = await prepareScreenshots(list);
+      updateArticle(id, { imageCount: images.length });
+      setBusy({ id, stage: `AI 看圖萃取中（${images.length} 張）…` });
+      const out = await extractSpots({ apiKey: settings.apiKey, model: settings.model, articleId: id, images, existing: existing() });
+      if (out.title === UNREADABLE) return fail(id, '截圖裡看不出是旅遊文章，請確認截到的是文章內容');
+      finish(id, out);
+    } catch (e) {
+      fail(id, describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // 從其他 App 分享進來的連結：有金鑰就直接開始
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!shared || handled.current === shared) return;
+    handled.current = shared;
+    clearShared();
+    setMode('link');
+    setLink(shared);
+    if (!busy && !needKey()) {
+      setLink('');
+      importLink(shared);
+    }
+  });
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const body = text.trim();
-    const link = url.trim() || undefined;
-    if (!body && !link) return;
-    if (!settings.apiKey) {
-      toast('請先到「設定」輸入 Claude API 金鑰', 'err');
-      return;
+    if (busy || needKey()) return;
+    if (mode === 'link') {
+      const url = findUrl(link);
+      if (!url) return toast('找不到網址，請確認貼上的是文章連結', 'err');
+      setLink('');
+      await importLink(url);
+    } else if (mode === 'text') {
+      const body = text.trim();
+      // 貼上的其實只是一個連結
+      const onlyUrl = findUrl(body);
+      if (onlyUrl && body.length < onlyUrl.length + 60) {
+        setText('');
+        return importLink(onlyUrl);
+      }
+      setText('');
+      setTextUrl('');
+      await importText(body, textUrl.trim() || undefined);
+    } else {
+      const list = files;
+      setFiles([]);
+      if (fileInput.current) fileInput.current.value = '';
+      await importImages(list);
     }
-    const id = addArticle({ title: link ? link.replace(/^https?:\/\//, '').slice(0, 40) : body.slice(0, 24), url: link, text: body });
-    setText('');
-    setUrl('');
-    await run(id, body, link);
+  }
+
+  async function pasteClipboard() {
+    try {
+      const t = await navigator.clipboard.readText();
+      const url = findUrl(t);
+      if (url) setLink(url);
+      else toast('剪貼簿裡沒有網址', 'err');
+    } catch {
+      toast('無法讀取剪貼簿，請長按輸入框貼上', 'err');
+    }
+  }
+
+  function retry(a: Article) {
+    if (busy || needKey()) return;
+    if (a.text) importText(a.text, a.url, a.id);
+    else if (a.url) importLink(a.url, a.id);
   }
 
   const loadSample = () => {
@@ -53,28 +190,76 @@ export function Articles({ toast, goTriage }: { toast: (t: string, k?: 'ok' | 'e
     goTriage();
   };
 
+  const canSubmit = !busy && (mode === 'link' ? !!link.trim() : mode === 'text' ? !!text.trim() : files.length > 0);
+  const isAndroid = /Android/i.test(navigator.userAgent);
+
   return (
     <section className="view articles">
       <form className="paste" onSubmit={submit}>
-        <h2>貼上旅遊文章</h2>
-        <p className="hint">
-          從 Dcard、PTT、部落格複製整篇文章貼上，AI 會找出提到的景點、餐廳和店家，並與之前的文章合併。
-        </p>
-        <label htmlFor="url">文章網址（選填，方便之後回頭看）</label>
-        <input id="url" type="url" inputMode="url" placeholder="https://www.dcard.tw/f/travel/p/..." value={url} onChange={(e) => setUrl(e.target.value)} />
-        <label htmlFor="body">文章內容</label>
-        <textarea
-          id="body"
-          rows={8}
-          placeholder="把文章全文貼在這裡。只填網址、不貼內容也可以試試，但 Dcard 等網站常擋外部讀取，貼內容最穩。"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
+        <h2>加入旅遊文章</h2>
+        <div className="modes" role="tablist">
+          {MODES.map(([m, label]) => (
+            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'link' && (
+          <>
+            <p className="hint">
+              {isAndroid
+                ? '在 Dcard、瀏覽器按「分享」→ 選這個 App，就會自動開始。也可以複製連結貼在這裡。'
+                : '在 Dcard 或瀏覽器按「分享」→「拷貝連結」，再回來按「貼上」。'}
+              部落格、PTT 大多讀得到；Dcard 有時會擋，擋到時再改傳截圖。
+            </p>
+            <div className="row nowrap">
+              <input
+                type="text"
+                inputMode="url"
+                aria-label="文章連結"
+                placeholder="https://www.dcard.tw/f/travel/p/..."
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+              />
+              <button type="button" onClick={pasteClipboard}>
+                貼上
+              </button>
+            </div>
+          </>
+        )}
+
+        {mode === 'images' && (
+          <>
+            <p className="hint">
+              適用任何 App（Dcard、小紅書、IG）。用長截圖或連續截幾張，一次選起來上傳，AI 會看圖找景點。截圖不會被保存。
+            </p>
+            <label className="drop">
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => setFiles([...(e.target.files ?? [])])}
+              />
+              <span>{files.length ? `已選 ${files.length} 張截圖` : '點這裡選擇截圖'}</span>
+            </label>
+          </>
+        )}
+
+        {mode === 'text' && (
+          <>
+            <p className="hint">電腦上可以直接複製整篇文章貼上，最穩定。</p>
+            <input type="url" inputMode="url" aria-label="文章網址（選填）" placeholder="文章網址（選填）" value={textUrl} onChange={(e) => setTextUrl(e.target.value)} />
+            <textarea rows={8} aria-label="文章內容" placeholder="把文章全文貼在這裡" value={text} onChange={(e) => setText(e.target.value)} />
+          </>
+        )}
+
         <div className="row">
-          <button className="primary" disabled={!!busy || (!text.trim() && !url.trim())}>
-            {busy ? 'AI 閱讀中…（約 20~60 秒）' : '萃取景點'}
+          <button className="primary" disabled={!canSubmit}>
+            {busy ? busy.stage : mode === 'link' ? '讀取並萃取景點' : '萃取景點'}
           </button>
-          <span className="count">{text.length ? `${text.length} 字` : ''}</span>
+          {busy && <span className="count">約 20~60 秒</span>}
         </div>
       </form>
 
@@ -87,7 +272,7 @@ export function Articles({ toast, goTriage }: { toast: (t: string, k?: 'ok' | 'e
 
       {articles.length > 0 && (
         <>
-          <h3>已讀取的文章（{articles.length}）</h3>
+          <h3>已加入的文章（{articles.length}）</h3>
           <ul className="alist">
             {articles.map((a) => (
               <li key={a.id}>
@@ -100,18 +285,33 @@ export function Articles({ toast, goTriage }: { toast: (t: string, k?: 'ok' | 'e
                   )}
                 </div>
                 <div className="ameta">
-                  {busy === a.id
-                    ? 'AI 閱讀中…'
-                    : a.error
-                      ? <span className="err">失敗：{a.error}</span>
-                      : a.extractedAt
-                        ? `找到 ${a.spotCount} 個地點 · ${new Date(a.extractedAt).toLocaleDateString('zh-TW')}`
-                        : '尚未萃取'}
+                  {busy?.id === a.id ? (
+                    busy.stage
+                  ) : a.error ? (
+                    <span className="err">失敗：{a.error}</span>
+                  ) : a.extractedAt ? (
+                    `找到 ${a.spotCount} 個地點 · ${a.kind === 'images' ? `截圖 ${a.imageCount ?? ''} 張` : a.kind === 'link' ? '連結' : '全文'} · ${new Date(a.extractedAt).toLocaleDateString('zh-TW')}`
+                  ) : (
+                    '尚未萃取'
+                  )}
                 </div>
                 <div className="row">
-                  <button disabled={!!busy} onClick={() => run(a.id, a.text, a.url)}>
-                    {a.error ? '重試' : '重新萃取'}
-                  </button>
+                  {a.kind !== 'images' && (
+                    <button disabled={!!busy} onClick={() => retry(a)}>
+                      {a.error ? '重試' : '重新萃取'}
+                    </button>
+                  )}
+                  {a.error && a.kind === 'link' && (
+                    <button
+                      onClick={() => {
+                        setMode('images');
+                        removeArticle(a.id);
+                        scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    >
+                      改傳截圖
+                    </button>
+                  )}
                   <button
                     className="ghost"
                     onClick={() => {

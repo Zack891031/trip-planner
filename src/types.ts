@@ -42,6 +42,11 @@ export interface Article {
   title: string;
   url?: string;
   text: string;
+  /** link = 從網址讀取；images = 截圖；text = 貼上全文 */
+  kind?: 'text' | 'link' | 'images';
+  /** 網址是由哪個方式讀到的 */
+  fetchedBy?: 'jina' | 'claude';
+  imageCount?: number;
   addedAt: number;
   extractedAt?: number;
   spotCount?: number;
@@ -58,6 +63,8 @@ export interface Trip {
 export interface Settings {
   apiKey: string;
   model: string;
+  /** 用 Jina Reader 讀取網址（會把文章網址送到 r.jina.ai） */
+  useJina: boolean;
 }
 
 export const STATUS_LABEL: Record<Status, string> = {

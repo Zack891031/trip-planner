@@ -43,7 +43,7 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       trip: defaultTrip,
-      settings: { apiKey: '', model: 'claude-opus-5-5' },
+      settings: { apiKey: '', model: 'claude-opus-5-5', useJina: true },
       articles: [],
       spots: [],
       history: [],
@@ -120,6 +120,11 @@ export const useStore = create<State>()(
       name: 'trip-planner-v1',
       version: 1,
       partialize: (s) => ({ trip: s.trip, settings: s.settings, articles: s.articles, spots: s.spots }),
+      // 舊版設定沒有 useJina，補上預設值
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<State>;
+        return { ...current, ...p, settings: { ...current.settings, ...p.settings } };
+      },
     },
   ),
 );

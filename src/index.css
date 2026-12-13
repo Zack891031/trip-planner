@@ -181,3 +181,15 @@ cite { display: block; color: var(--mute); font-size: 13px; font-style: normal; 
 .toast.err { background: #b3261e; color: #fff; }
 @media (min-width: 900px) { .toast { bottom: 24px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* 加入文章的模式切換 */
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 4px; gap: 4px; }
+.modes button { border: 0; background: none; min-height: 40px; }
+.modes button[aria-selected='true'] { background: var(--ai); color: #fff; font-weight: 700; }
+.row.nowrap { flex-wrap: nowrap; }
+.row.nowrap input { flex: 1; }
+.drop { display: grid; place-items: center; min-height: 120px; border: 2px dashed var(--line); border-radius: var(--r); background: var(--bg); color: var(--ink); font-size: 16px; cursor: pointer; position: relative; }
+.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.drop:focus-within { outline: 3px solid var(--unsorted); }
+.check { display: flex; gap: 10px; align-items: flex-start; color: var(--ink); font-size: 15px; margin-bottom: 20px; }
+.check input { width: 22px; height: 22px; flex: none; margin-top: 2px; }

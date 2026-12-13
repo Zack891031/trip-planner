@@ -7,6 +7,15 @@ import { List } from './views/List';
 import { Settings } from './views/Settings';
 import { MapView, STATUS_COLOR } from './components/MapView';
 import { STATUS_LABEL, type Status } from './types';
+import { findUrl } from './reader';
+
+/** Android 分享到這個 App 時，連結會放在網址參數 url 或 text 裡 */
+function readShared() {
+  const q = new URLSearchParams(location.search);
+  const url = findUrl(q.get('url')) ?? findUrl(q.get('text')) ?? findUrl(q.get('title'));
+  if (q.size) history.replaceState(null, '', location.pathname + (url ? '#articles' : location.hash));
+  return url;
+}
 
 const ROUTES = ['articles', 'triage', 'list', 'map', 'settings'] as const;
 type Route = (typeof ROUTES)[number];
@@ -22,6 +31,8 @@ const ICONS: Record<Route, string> = {
 
 export default function App() {
   useGeoVerifier();
+  // 先讀分享參數（會把網址改成 #articles），再決定目前頁面
+  const [shared, setShared] = useState<string | null>(readShared);
   const [route, go] = useHashRoute(ROUTES, 'articles');
   const [toastMsg, toast, closeToast] = useToast();
   const { spots, trip, setStatus } = useStore();
@@ -62,7 +73,9 @@ export default function App() {
       </header>
 
       <main>
-        {route === 'articles' && <Articles toast={toast} goTriage={() => go('triage')} />}
+        {route === 'articles' && (
+          <Articles toast={toast} goTriage={() => go('triage')} shared={shared} clearShared={() => setShared(null)} />
+        )}
         {route === 'triage' && <Triage goList={() => go('list')} />}
         {route === 'list' && (
           <List
