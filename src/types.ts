@@ -10,6 +10,8 @@ export type Category = (typeof CATEGORIES)[number];
 export interface Mention {
   articleId: string;
   quote: string;
+  /** 作者怎麼評價（好壞都寫），例如「人超多，建議 8 點前到」 */
+  take?: string;
 }
 
 export interface Spot {
@@ -20,6 +22,12 @@ export interface Spot {
   area: string;
   category: Category;
   summary: string;
+  /** 具體看點 2~3 個 */
+  highlights?: string[];
+  /** 小撇步：怎麼去、從哪進、吃什麼、避開人潮 */
+  tips?: string[];
+  /** 門票或大約花費 */
+  ticket?: string | null;
   stayMinutes: number;
   reservation: string | null;
   closedDays: string | null;
@@ -40,6 +48,8 @@ export interface Spot {
   walkMinutes?: number;
   /** 維基百科照片；null = 找過但沒有，undefined = 還沒找 */
   photo?: Photo | null;
+  /** 更多照片（維基共享資源，景點附近拍的）；undefined = 還沒找 */
+  gallery?: Photo[];
   note?: string;
   createdAt: number;
 }

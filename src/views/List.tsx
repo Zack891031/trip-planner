@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { ChevronDown, Footprints, Map as MapIcon, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useStore } from '../store';
 import { STATUS_LABEL, type Spot, type Status } from '../types';
-import { Facts, MapActions, Quotes, mentionCount, stayText } from '../components/SpotInfo';
+import { Facts, Highlights, MapActions, Quotes, Tips, mentionCount, stayText } from '../components/SpotInfo';
+import { Gallery } from '../components/Gallery';
 import { ExportSheet } from '../components/ExportSheet';
 import { Photo } from '../components/Photo';
 import { describeError, suggestNearby } from '../ai';
@@ -135,13 +136,15 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
                         <Photo s={s} className="thumb" />
                         {open === s.id && (
                           <div className="detail">
-                            <Photo s={s} className="wide-photo" credit />
+                            <Gallery s={s} className="wide-photo" />
                             <div className="ja" lang="ja">
                               {s.nameJa}
                             </div>
                             <p>{s.summary}</p>
-                            <Facts s={s} />
+                            <Highlights s={s} />
                             <Quotes s={s} articles={articles} />
+                            <Tips s={s} />
+                            <Facts s={s} />
                             {s.geo === 'ai' && s.geoChecked && <p className="warn-text">位置是 AI 估計的，地圖資料裡找不到可核對的點。</p>}
                             <div className="row">
                               <MapActions s={s} />

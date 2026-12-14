@@ -26,7 +26,7 @@ import { FATIGUE_LABEL, computeDay, orderDay, type DayResult, type Fatigue } fro
 import { PACE, dateLabel, dayInfos, dur, fmt, legBetween, type DayInfo } from '../plan/time';
 import { dayColor } from '../plan/colors';
 import { gmNavigate } from '../maps';
-import { mentionCount } from '../components/SpotInfo';
+import { Highlights, Tips, mentionCount } from '../components/SpotInfo';
 import { Photo } from '../components/Photo';
 import { Lodging } from './Lodging';
 import { LegRow } from '../components/LegRow';
@@ -440,6 +440,12 @@ function Day(props: {
                     ))}
                   </button>
                   <Photo s={s} className="thumb" />
+                  {open === s.id && (
+                    <div className="tl-info">
+                      <Highlights s={s} />
+                      <Tips s={s} />
+                    </div>
+                  )}
                   {open === s.id && (
                     <div className="tl-tools">
                       <button aria-label="往前" disabled={idx === 0} onClick={() => onMove(s.id, i, idx - 1)}>

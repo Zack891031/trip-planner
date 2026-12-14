@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
 import { sleep, verifyLocation } from './geo';
-import { findPhoto } from './photos';
+import { findGallery, findPhoto } from './photos';
 
 /** 背景逐一核對 AI 估計的座標（Nominatim 限制每秒 1 次） */
 export function useGeoVerifier() {
@@ -35,7 +35,8 @@ export function useGeoVerifier() {
 /** 背景逐一到維基百科找景點照片（找過的不再找；網路錯誤這次開啟就不再試） */
 export function usePhotoFetcher() {
   const on = useStore((s) => s.settings.photos);
-  const pending = useStore((s) => s.spots.filter((x) => x.photo === undefined && x.status !== 'skip').map((x) => x.id).join(','));
+  const need = (x: { photo?: unknown; gallery?: unknown; status: string }) => (x.photo === undefined || x.gallery === undefined) && x.status !== 'skip';
+  const pending = useStore((s) => s.spots.filter(need).map((x) => x.id).join(','));
   const running = useRef(false);
   const failed = useRef(new Set<string>());
   useEffect(() => {
@@ -46,10 +47,14 @@ export function usePhotoFetcher() {
         for (;;) {
           const { spots, updateSpot, settings } = useStore.getState();
           if (!settings.photos) break;
-          const next = spots.find((x) => x.photo === undefined && x.status !== 'skip' && !failed.current.has(x.id));
+          // 先找還沒分類的（分類卡片馬上要用），再找其他的
+          const todo = spots.filter((x) => need(x) && !failed.current.has(x.id));
+          const next = todo.find((x) => x.status === 'unsorted') ?? todo[0];
           if (!next) break;
           try {
-            updateSpot(next.id, { photo: await findPhoto(next) });
+            const photo = next.photo === undefined ? await findPhoto(next) : next.photo;
+            if (next.photo === undefined) updateSpot(next.id, { photo });
+            updateSpot(next.id, { gallery: await findGallery({ ...next, photo }) });
           } catch {
             failed.current.add(next.id);
           }

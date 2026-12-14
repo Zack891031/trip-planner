@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, CircleHelp, Undo2, X } from 'lucide-react';
 import { useStore } from '../store';
 import type { Status } from '../types';
-import { Facts, MapActions, Quotes, mentionCount } from '../components/SpotInfo';
-import { Photo } from '../components/Photo';
+import { Facts, Highlights, MapActions, Quotes, Tips, mentionCount } from '../components/SpotInfo';
+import { Gallery } from '../components/Gallery';
 
 export function Triage({ goList, goArticles }: { goList: () => void; goArticles: () => void }) {
   const { spots, articles, setStatus, undo, history } = useStore();
@@ -82,7 +82,8 @@ export function Triage({ goList, goArticles }: { goList: () => void; goArticles:
           className={`sign${lean ? ' lean-' + lean : ''}`}
           style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 30}deg)` : undefined }}
           onPointerDown={(e) => {
-            if ((e.target as HTMLElement).closest('a,button')) return;
+            // 在照片上左右滑是換照片，不是分類
+            if ((e.target as HTMLElement).closest('a,button,.g-track')) return;
             start.current = { x: e.clientX, y: e.clientY };
           }}
           onPointerMove={(e) => {
@@ -101,7 +102,7 @@ export function Triage({ goList, goArticles }: { goList: () => void; goArticles:
             setDx(0);
           }}
         >
-          <Photo s={cur} className="sign-photo" credit />
+          <Gallery s={cur} className="sign-photo" />
           <header className="sign-head">
             <span className="cat">{cur.category}</span>
             <span className="where">
@@ -133,8 +134,10 @@ export function Triage({ goList, goArticles }: { goList: () => void; goArticles:
           </div>
           <div className="sign-body">
             <p className="summary">{cur.summary}</p>
-            <Facts s={cur} />
+            <Highlights s={cur} />
             <Quotes s={cur} articles={articles} />
+            <Tips s={cur} />
+            <Facts s={cur} />
             <MapActions s={cur} />
           </div>
         </article>

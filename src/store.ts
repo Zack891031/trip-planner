@@ -6,6 +6,8 @@ import type { Stay } from './plan/hubs';
 import { DEFAULT_TRANSPORT, type Mode } from './plan/transport';
 import { distanceKm, normalizeName } from './geo';
 
+const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
+
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 /** 同一個地方：日文名正規化後相同，或 250 公尺內且名稱互相包含 */
@@ -146,6 +148,10 @@ export const useStore = create<State>()(
               reservation: cur.reservation ?? inc.reservation,
               closedDays: cur.closedDays ?? inc.closedDays,
               bestTime: cur.bestTime ?? inc.bestTime,
+              ticket: cur.ticket ?? inc.ticket,
+              // 多篇文章的看點、小撇步合在一起（去掉重複）
+              highlights: uniq([...(cur.highlights ?? []), ...(inc.highlights ?? [])]).slice(0, 5),
+              tips: uniq([...(cur.tips ?? []), ...(inc.tips ?? [])]).slice(0, 6),
             };
             merged++;
           } else {

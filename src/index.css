@@ -142,10 +142,10 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 16px 14
 .photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .photo figcaption { position: absolute; right: 8px; bottom: 8px; }
 .photo figcaption a { font-size: 12px; color: #fff; background: #000000a0; padding: 2px 8px; border-radius: 99px; text-decoration: none; }
-.sign-photo { aspect-ratio: 2 / 1; max-height: 220px; width: 100%; }
+.sign-photo { aspect-ratio: 4 / 3; max-height: 46vh; width: 100%; }
 .thumb { width: 56px; height: 56px; border-radius: 10px; flex: none; }
 .tl-stop .thumb { margin-top: 4px; }
-.wide-photo { aspect-ratio: 16 / 9; max-width: 440px; border-radius: 12px; }
+.wide-photo { aspect-ratio: 16 / 9; max-width: 520px; border-radius: 12px; }
 .pop-img { display: block; width: 100%; height: 120px; object-fit: cover; border-radius: 6px; margin-bottom: 4px; }
 
 /* 第一次使用：像路線圖一樣的四站 */
@@ -202,7 +202,6 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 16px 14
 .facts .warn, .facts .warn svg { color: var(--warn); }
 .quotes { display: grid; gap: 6px; }
 blockquote { margin: 0; padding: 8px 12px; background: var(--wash); border-radius: 10px; font-size: 15px; }
-blockquote p::before { content: '「'; } blockquote p::after { content: '」'; }
 cite { display: block; color: var(--sub); font-size: 13px; font-style: normal; margin-top: 2px; }
 .gm { display: flex; flex-wrap: wrap; gap: 8px; }
 .gm .btn { min-height: 40px; font-size: 15px; }
@@ -510,3 +509,31 @@ legend { font-size: 14px; color: var(--sub); padding: 0 4px; }
 .car-day svg { width: 18px; height: 18px; color: var(--day); margin-top: 2px; }
 .day-stats { flex-wrap: wrap; gap: 8px 16px; }
 .trip-bar > .field { margin-top: 4px; }
+
+/* 照片集：左右滑 */
+.gallery { margin: 0; position: relative; overflow: hidden; background: var(--wash); }
+.g-track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.g-track::-webkit-scrollbar { display: none; }
+.g-track img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; scroll-snap-align: center; display: block; }
+.g-count { position: absolute; left: 10px; bottom: 10px; font: 600 13px var(--num); color: #fff; background: #000000a0; padding: 1px 8px; border-radius: 99px; }
+.gallery figcaption { position: absolute; right: 8px; bottom: 8px; }
+.gallery figcaption a { font-size: 12px; color: #fff; background: #000000a0; padding: 2px 8px; border-radius: 99px; text-decoration: none; }
+.g-nav { position: absolute; top: 50%; transform: translateY(-50%); min-height: 36px; min-width: 36px; padding: 0; border-radius: 50%; border: 0; background: #ffffffd9; color: #1e2229; box-shadow: 0 1px 4px #0004; }
+.g-nav:disabled { display: none; }
+.g-nav.prev { left: 8px; } .g-nav.next { right: 8px; }
+@media (hover: none) { .g-nav { display: none; } }
+
+/* 看點、網友怎麼說、小撇步 */
+.highlights { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.highlights li { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 99px; background: light-dark(#fdf0ea, #2b1d18); color: light-dark(#8e2d16, #ffb39f); font-size: 14px; font-weight: 700; }
+.highlights svg { width: 14px; height: 14px; }
+.voices { display: grid; gap: 8px; }
+.voices h4, .tips-box h4 { font-size: 15px; color: var(--sub); font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.voices blockquote { border-left: 4px solid var(--rail); border-radius: 4px 10px 10px 4px; display: grid; gap: 2px; }
+.voices blockquote > p { font-size: 15px; font-weight: 500; }
+.voices q { color: var(--sub); font-size: 13px; }
+.voices q::before { content: '原文：「'; } .voices q::after { content: '」'; }
+.tips-box { display: grid; gap: 6px; }
+.tips-box h4 svg { width: 16px; height: 16px; color: var(--yamabuki); }
+.tips-box ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 15px; }
+.tl-info { grid-column: 2 / -1; padding: 6px 0 2px 26px; display: grid; gap: 10px; }

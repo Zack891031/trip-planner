@@ -20,8 +20,18 @@ const SpotOut = z.object({
   city: z.string().describe('所在城市，例如「京都市」「大阪市」'),
   area: z.string().describe('城市內的區域，例如「東山」「難波」「嵐山」'),
   category: z.enum(CATEGORIES),
-  summary: z.string().describe('一到兩句繁體中文介紹：這是什麼、有什麼特色'),
+  summary: z.string().describe('兩到三句繁體中文介紹：這是什麼地方、為什麼值得去。寫得讓人想去，但不要誇大'),
+  highlights: z
+    .array(z.string())
+    .describe('2~3 個具體看點，每個 20 字內，例如「清水舞台俯瞰京都市區」「音羽之瀧三道泉水」「春秋夜間點燈」。不要寫「很漂亮」「很有名」這種空泛的話'),
   quote: z.string().describe('文章中提到這個地點的原句（逐字摘錄，30 字內）；周邊推薦則寫推薦理由'),
+  take: z
+    .string()
+    .describe('作者對這裡的評價，一句話 40 字內，好壞都照實寫，例如「人超多，建議 8 點前到」「抹茶霜淇淋普通，不用特地排」；周邊推薦則寫推薦理由'),
+  tips: z
+    .array(z.string())
+    .describe('0~4 個實用小撇步，每個 30 字內：怎麼去最順（哪站下車、哪個出口）、從哪個入口進、必吃必買、怎麼避開人潮'),
+  ticket: z.string().nullable().describe('門票或大約花費，例如「成人 ¥500」「拉麵一碗約 ¥1,000」；免費寫「免費」；不確定為 null'),
   stayMinutes: z.number().describe('建議停留分鐘數'),
   reservation: z.string().nullable().describe('是否需要預約或購票，需要的話寫明提早多久；不需要則為 null'),
   closedDays: z.string().nullable().describe('公休日或特殊營業時間；不確定則為 null'),
@@ -58,6 +68,8 @@ const EXTRACT_SYSTEM = `你是日本自由行的規劃助手。使用者會給�
 - 交通站點與飯店只在文章把它當成景點推薦時才收。
 - 文章中負評或作者說不推薦的地點，仍然收錄，但在 summary 註明作者評價不佳。
 - nameJa 請用日文官方名稱，座標請盡量精確（會用來畫地圖和排路線）。
+- summary、highlights 要具體、讓人有畫面，讀了會想去；take 照實寫作者的看法，包含缺點。
+- highlights、tips、ticket 以文章內容為主，可以用你確定的知識補充；不確定的資訊（價格、營業時間、交通）寧可不寫，不要猜。
 - 如果地點與「已存在的景點」清單中某項是同一個地方，nameJa 必須和清單中的寫法完全一致，方便合併。
 - 所有說明一律使用繁體中文（台灣用語）。
 - 內容可能是網頁轉成的文字（含選單、廣告、留言）或手機截圖，只根據文章本文與留言中實際推薦的地點萃取。
@@ -158,9 +170,9 @@ export async function extractSpots(opts: {
   const out = await runParsed(opts.apiKey, opts.model, EXTRACT_SYSTEM, content, betaZodOutputFormat(ExtractOut), tools, opts.onUsage);
   return {
     title: out.articleTitle,
-    spots: out.spots.map(({ quote, ...s }) => ({
+    spots: out.spots.map(({ quote, take, ...s }) => ({
       ...s,
-      mentions: [{ articleId: opts.articleId, quote }],
+      mentions: [{ articleId: opts.articleId, quote, take }],
       source: 'article' as const,
     })),
   };
@@ -181,15 +193,15 @@ export async function suggestNearby(opts: {
     opts.model,
     `你是熟悉日本的在地嚮導。針對使用者的必去景點，推薦「順路、值得一去」的周邊地點：步行或一站車程內、評價好、有特色。
 混合不同類型（吃的、拍照點、小店、咖啡甜點），避開過度觀光化的陷阱店。不要推薦使用者已知清單中的地點。
-說明一律使用繁體中文（台灣用語），quote 欄位寫一句推薦理由。座標請盡量精確。`,
+說明一律使用繁體中文（台灣用語），quote 和 take 欄位寫一句推薦理由。highlights 要具體、讓人有畫面；tips、ticket 不確定就不要寫。座標請盡量精確。`,
     `必去景點：\n${must}\n\n使用者已知、不要重複推薦：${known}\n\n每個必去景點推薦 ${opts.perSpot} 個周邊地點。`,
     betaZodOutputFormat(NearbyOut),
     undefined,
     opts.onUsage,
   );
-  return out.spots.map(({ quote, ...s }) => ({
+  return out.spots.map(({ quote, take, ...s }) => ({
     ...s,
-    mentions: [{ articleId: 'ai-nearby', quote }],
+    mentions: [{ articleId: 'ai-nearby', quote, take }],
     source: 'nearby' as const,
   }));
 }
