@@ -1,5 +1,6 @@
-import type { Pace, Spot } from '../types';
-import { PACE, closedWeekdays, legBetween, openingHours, timePreference, walkInside, weekdayZh, type DayInfo, type Leg } from './time';
+import type { Spot, Trip } from '../types';
+import { PACE, closedWeekdays, legBetween, openingHours, timePreference, walkInside, weekdayZh, type DayInfo } from './time';
+import { DEFAULT_TRANSPORT, perPersonYen, planLegs, type Leg, type Mode } from './transport';
 
 export type Note = { text: string; level: 'warn' | 'info' };
 
@@ -23,13 +24,20 @@ export interface DayResult {
   overtime: number;
   /** 排序時用的懲罰分數：關門來不及、時段不合、超時 */
   penalty: number;
+  /** 這天建議租車自駕 */
+  carDay: boolean;
+  /** 每人交通費（日圓，自駕日含租車） */
+  yen: number;
 }
 
 const LUNCH = 11 * 60 + 45;
 const DINNER = 18 * 60;
 
 /** 照順序走一遍這一天，算出每站的時間、注意事項與疲勞度 */
-export function computeDay(spots: Spot[], info: DayInfo, pace: Pace): DayResult {
+export function computeDay(spots: Spot[], info: DayInfo, trip: Trip, legModes?: Record<string, Mode>): DayResult {
+  const pace = trip.pace;
+  const transport = trip.transport ?? DEFAULT_TRANSPORT;
+  const { legs, carDay } = planLegs(spots, transport, legModes);
   const mult = PACE[pace].stay;
   const mealLen = pace === 'relaxed' ? 75 : pace === 'packed' ? 45 : 60;
   const items: Item[] = [];
@@ -42,7 +50,7 @@ export function computeDay(spots: Spot[], info: DayInfo, pace: Pace): DayResult 
   let penalty = 0;
 
   spots.forEach((s, i) => {
-    const leg = i > 0 ? legBetween(spots[i - 1], s) : null;
+    const leg = legs[i];
     if (leg) {
       t += leg.minutes;
       travelMin += leg.minutes;
@@ -91,11 +99,11 @@ export function computeDay(spots: Spot[], info: DayInfo, pace: Pace): DayResult 
     const pref = timePreference(s.bestTime);
     if (pref === 'morning' && t > 11 * 60) {
       notes.push({ text: `建議早上去（${s.bestTime}）`, level: 'info' });
-      penalty += 40;
+      penalty += 25;
     }
     if (pref === 'evening' && t + stay < 16 * 60 + 30) {
       notes.push({ text: `建議傍晚以後去（${s.bestTime}）`, level: 'info' });
-      penalty += 40;
+      penalty += 25;
     }
     if (s.reservation) notes.push({ text: `要預約：${s.reservation}`, level: 'warn' });
 
@@ -120,19 +128,22 @@ export function computeDay(spots: Spot[], info: DayInfo, pace: Pace): DayResult 
     fatigue,
     overtime,
     penalty,
+    carDay,
+    yen: perPersonYen(legs, carDay, transport),
   };
 }
 
-const cost = (order: Spot[], info: DayInfo, pace: Pace) => {
-  const r = computeDay(order, info, pace);
-  return r.travelMin + r.penalty;
+const cost = (order: Spot[], info: DayInfo, trip: Trip) => {
+  const r = computeDay(order, info, trip);
+  // 交通費也算一點進來（每 ¥100 約等於 2 分鐘），計程車、自駕的路線才不會一味求快
+  return r.travelMin + r.penalty + r.yen / 50;
 };
 
 /** 找出一天內最順的順序：從每個點出發各試一次「走最近的下一站」，再用搬移與反轉微調 */
-export function orderDay(spots: Spot[], info: DayInfo, pace: Pace): Spot[] {
+export function orderDay(spots: Spot[], info: DayInfo, trip: Trip): Spot[] {
   if (spots.length < 2) return spots;
   let best = spots;
-  let bestCost = cost(spots, info, pace);
+  let bestCost = cost(spots, info, trip);
   for (const first of spots) {
     const rest = spots.filter((s) => s !== first);
     const tour = [first];
@@ -142,7 +153,7 @@ export function orderDay(spots: Spot[], info: DayInfo, pace: Pace): Spot[] {
       for (let i = 1; i < rest.length; i++) if (legBetween(cur, rest[i]).minutes < legBetween(cur, rest[bi]).minutes) bi = i;
       tour.push(rest.splice(bi, 1)[0]);
     }
-    const c = cost(tour, info, pace);
+    const c = cost(tour, info, trip);
     if (c < bestCost) [best, bestCost] = [tour, c];
   }
   for (let improved = true, guard = 0; improved && guard < 50; guard++) {
@@ -154,12 +165,12 @@ export function orderDay(spots: Spot[], info: DayInfo, pace: Pace): Spot[] {
         // 把第 i 站移到第 j 個位置
         const moved = [...best];
         moved.splice(j, 0, moved.splice(i, 1)[0]);
-        const c1 = cost(moved, info, pace);
+        const c1 = cost(moved, info, trip);
         if (c1 < bestCost - 0.01) [best, bestCost, improved] = [moved, c1, true];
         if (i < j) {
           // 反轉 i..j 這一段（2-opt）
           const rev = [...best.slice(0, i), ...best.slice(i, j + 1).reverse(), ...best.slice(j + 1)];
-          const c2 = cost(rev, info, pace);
+          const c2 = cost(rev, info, trip);
           if (c2 < bestCost - 0.01) [best, bestCost, improved] = [rev, c2, true];
         }
       }

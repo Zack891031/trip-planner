@@ -136,7 +136,12 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
             <input value={trip.name} onChange={(e) => setTrip({ name: e.target.value })} />
           </label>
         </div>
-        <p className="hint">出發日期、天數、節奏在「行程」頁調整。</p>
+        <p className="hint">出發日期、天數、節奏、交通方式在「行程」頁調整。</p>
+        <label className="inline">
+          匯率 1 日圓 =
+          <input type="number" min={0.01} step={0.01} inputMode="decimal" value={settings.jpyTwd ?? 0.21} onChange={(e) => setSettings({ jpyTwd: Number(e.target.value) || 0.21 })} />
+          台幣（換算交通費用）
+        </label>
         <label className="check">
           <input type="checkbox" checked={settings.photos} onChange={(e) => setSettings({ photos: e.target.checked })} />
           <span>

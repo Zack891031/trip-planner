@@ -1,4 +1,5 @@
 import type { Photo } from './photos';
+import type { Mode, Transport } from './plan/transport';
 
 export type Status = 'unsorted' | 'must' | 'maybe' | 'skip';
 export type Pace = 'relaxed' | 'normal' | 'packed';
@@ -72,6 +73,8 @@ export interface Trip {
   leaveTime: string;
   /** 進出的機場代碼；空白 = 依景點自動判斷 */
   airport?: string;
+  /** 交通方式偏好；舊資料沒有 */
+  transport?: Transport;
 }
 
 /** 行程：每天依序排列的景點 id */
@@ -80,6 +83,8 @@ export interface Plan {
   builtAt: number;
   /** 排程當下的旅行設定，用來提示「設定改了，要不要重排」 */
   key: string;
+  /** 使用者手動指定的交通方式，key 是「起點 id>終點 id」 */
+  legModes?: Record<string, Mode>;
 }
 
 export interface Settings {
@@ -89,6 +94,8 @@ export interface Settings {
   useJina: boolean;
   /** 美元兌台幣匯率 */
   usdTwd: number;
+  /** 日圓兌台幣匯率 */
+  jpyTwd: number;
   /** 從維基百科抓景點照片（會把景點名稱送到 wikipedia.org） */
   photos: boolean;
 }

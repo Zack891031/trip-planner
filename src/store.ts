@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { Article, Plan, Settings, Spot, Status, Trip } from './types';
 import type { UsageEntry } from './cost';
 import type { Stay } from './plan/hubs';
+import { DEFAULT_TRANSPORT, type Mode } from './plan/transport';
 import { distanceKm, normalizeName } from './geo';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -43,6 +44,8 @@ interface State {
   /** 把景點移到第 day 天的第 index 個位置；day = -1 代表移出行程 */
   moveInPlan: (id: string, day: number, index?: number) => void;
   setDay: (day: number, ids: string[]) => void;
+  /** 指定某段路的交通方式；null = 恢復自動 */
+  setLegMode: (key: string, mode: Mode | null) => void;
   /** 每晚住哪（第 n 晚 = 第 n+1 天晚上）；null = 還沒決定 */
   stays: (Stay | null)[];
   setStays: (s: (Stay | null)[]) => void;
@@ -51,13 +54,13 @@ interface State {
   reset: () => void;
 }
 
-const defaultTrip: Trip = { name: '我的日本旅行', startDate: '', days: 5, pace: 'normal', arriveTime: '14:00', leaveTime: '12:00' };
+const defaultTrip: Trip = { name: '我的日本旅行', startDate: '', days: 5, pace: 'normal', arriveTime: '14:00', leaveTime: '12:00', transport: DEFAULT_TRANSPORT };
 
 export const useStore = create<State>()(
   persist(
     (set, get) => ({
       trip: defaultTrip,
-      settings: { apiKey: '', model: 'claude-opus-5-5', useJina: true, usdTwd: 32, photos: true },
+      settings: { apiKey: '', model: 'claude-opus-5-5', useJina: true, usdTwd: 32, jpyTwd: 0.21, photos: true },
       articles: [],
       spots: [],
       history: [],
@@ -81,6 +84,14 @@ export const useStore = create<State>()(
         while (day >= 0 && days.length <= day) days.push([]);
         if (day >= 0) days[day].splice(index ?? days[day].length, 0, id);
         set({ plan: { ...plan, days } });
+      },
+      setLegMode: (key, mode) => {
+        const plan = get().plan;
+        if (!plan) return;
+        const legModes = { ...plan.legModes };
+        if (mode) legModes[key] = mode;
+        else delete legModes[key];
+        set({ plan: { ...plan, legModes } });
       },
       setDay: (day, ids) => {
         const plan = get().plan;

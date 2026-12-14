@@ -1,5 +1,6 @@
 import type { Pace, Spot, Trip } from '../types';
 import { distanceKm } from '../geo';
+import { transitMinutes } from './transport';
 
 /** 時間都用「當天第幾分鐘」表示，例如 9:30 = 570 */
 export const hm = (s: string) => {
@@ -47,7 +48,7 @@ export function dayInfos(trip: Trip): DayInfo[] {
   });
 }
 
-export interface Leg {
+export interface BasicLeg {
   mode: 'walk' | 'transit';
   minutes: number;
   /** 這段路要走的公里數（搭車也要走到車站） */
@@ -56,16 +57,15 @@ export interface Leg {
 
 /**
  * 用直線距離估算交通時間（還沒接 Google 路線 API）。
- * 1 公里內用走的；更遠搭電車：等車與走到車站約 12 分，市區時速約 25 公里，跨城市約 70 公里。
+ * 1 公里內用走的；更遠搭電車（時間算法見 transport.ts 的 transitMinutes）。
  */
-export function legBetween(a: Pick<Spot, 'lat' | 'lng'>, b: Pick<Spot, 'lat' | 'lng'>): Leg {
+export function legBetween(a: Pick<Spot, 'lat' | 'lng'>, b: Pick<Spot, 'lat' | 'lng'>): BasicLeg {
   const d = distanceKm(a, b);
   if (d <= 1.1) {
     const km = d * 1.35;
     return { mode: 'walk', minutes: Math.max(3, Math.round((km / 4.5) * 60)), walkKm: km };
   }
-  const ride = d <= 10 ? (d / 25) * 60 : 24 + ((d - 10) / 70) * 60;
-  return { mode: 'transit', minutes: Math.round((12 + ride * 1.1) / 5) * 5, walkKm: 0.8 };
+  return { mode: 'transit', minutes: transitMinutes(d), walkKm: 0.8 };
 }
 
 /** 景點內大約要走多少公里 */

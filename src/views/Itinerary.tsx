@@ -3,11 +3,11 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  CarFront,
   BedDouble,
   CalendarDays,
   Plane,
   ChevronDown,
-  Footprints,
   Info,
   Map as MapIcon,
   Minus,
@@ -15,7 +15,6 @@ import {
   Plus,
   Shuffle,
   Sparkles,
-  TrainFront,
   Utensils,
   Wand2,
   X,
@@ -26,17 +25,21 @@ import { buildPlan, planKey } from '../plan/assign';
 import { FATIGUE_LABEL, computeDay, orderDay, type DayResult, type Fatigue } from '../plan/schedule';
 import { PACE, dateLabel, dayInfos, dur, fmt, legBetween, type DayInfo } from '../plan/time';
 import { dayColor } from '../plan/colors';
-import { gmLeg, gmNavigate } from '../maps';
+import { gmNavigate } from '../maps';
 import { mentionCount } from '../components/SpotInfo';
 import { Photo } from '../components/Photo';
 import { Lodging } from './Lodging';
+import { LegRow } from '../components/LegRow';
+import { CAR_DAY_YEN, DEFAULT_TRANSPORT, PRIORITY_LABEL, legKey, yen, type Mode, type Priority } from '../plan/transport';
 import type { Stay } from '../plan/hubs';
 
 /** 依節奏決定哪種疲勞程度要提醒 */
 const ALERT: Record<Pace, Fatigue[]> = { relaxed: ['tiring', 'exhausting'], normal: ['exhausting'], packed: [] };
 
 export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok' | 'err') => void; showDayOnMap: (day: number) => void }) {
-  const { trip, setTrip, spots, plan, setPlan, moveInPlan, setDay, stays } = useStore();
+  const { trip, setTrip, spots, plan, setPlan, moveInPlan, setDay, stays, setLegMode, settings } = useStore();
+  const transport = trip.transport ?? DEFAULT_TRANSPORT;
+  const setTransport = (t: Partial<typeof transport>) => setTrip({ transport: { ...transport, ...t } });
   const [open, setOpen] = useState<string | null>(null);
   const [tab, setTab] = useState<'days' | 'stay'>('days');
   const infos = useMemo(() => dayInfos(trip), [trip]);
@@ -46,7 +49,7 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
   const days: Spot[][] = infos.map((_, i) =>
     (plan?.days[i] ?? []).map((id) => byId.get(id)).filter((s): s is Spot => !!s && (s.status === 'must' || s.status === 'maybe')),
   );
-  const results = days.map((d, i) => computeDay(d, infos[i], trip.pace));
+  const results = days.map((d, i) => computeDay(d, infos[i], trip, plan?.legModes));
   const planned = new Set(days.flat().map((s) => s.id));
   const pool = spots
     .filter((s) => (s.status === 'must' || s.status === 'maybe') && !planned.has(s.id))
@@ -62,7 +65,7 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
   }
 
   function reorder(i: number) {
-    setDay(i, orderDay(days[i], infos[i], trip.pace).map((s) => s.id));
+    setDay(i, orderDay(days[i], infos[i], trip).map((s) => s.id));
     toast(`第 ${i + 1} 天已重新排順序`);
   }
 
@@ -71,7 +74,7 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
     let list = [...days[i]];
     const removed: Spot[] = [];
     const bad = (r: DayResult) => ALERT[trip.pace].includes(r.fatigue) || r.overtime > 30;
-    while (bad(computeDay(list, infos[i], trip.pace))) {
+    while (bad(computeDay(list, infos[i], trip, plan?.legModes))) {
       const maybes = list.filter((s) => s.status === 'maybe');
       if (!maybes.length) break;
       const drop = maybes.reduce((a, b) => (mentionCount(b) < mentionCount(a) || (mentionCount(b) === mentionCount(a) && b.stayMinutes > a.stayMinutes) ? b : a));
@@ -79,7 +82,7 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
       removed.push(drop);
     }
     if (!removed.length) return toast('這天都是必去景點，請手動把一些移到別天', 'err');
-    setDay(i, orderDay(list, infos[i], trip.pace).map((s) => s.id));
+    setDay(i, orderDay(list, infos[i], trip).map((s) => s.id));
     toast(`已把 ${removed.map((s) => s.nameZh).join('、')} 移到「還沒排進去」`);
   }
 
@@ -157,6 +160,40 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
             ))}
           </div>
         </div>
+        <div className="field">
+          <span>交通方式</span>
+          <div className="seg pace" role="radiogroup" aria-label="交通方式偏好">
+            {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => (
+              <button key={p} role="radio" aria-checked={transport.priority === p} onClick={() => setTransport({ priority: p })}>
+                {PRIORITY_LABEL[p]}
+                <small>{p === 'save' ? '多搭電車、多走路' : p === 'balance' ? '看情況搭計程車' : '能搭車就搭車'}</small>
+              </button>
+            ))}
+          </div>
+          <div className="tp-row">
+            <label className="check">
+              <input type="checkbox" checked={transport.taxi} onChange={(e) => setTransport({ taxi: e.target.checked })} />
+              <span>可以搭計程車</span>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={transport.car} onChange={(e) => setTransport({ car: e.target.checked })} />
+              <span>可以租車自駕（需要國際駕照）</span>
+            </label>
+            <div className="tp-people">
+              <span>幾個人</span>
+              <div className="stepper">
+                <button aria-label="少一人" disabled={transport.people <= 1} onClick={() => setTransport({ people: transport.people - 1 })}>
+                  <Minus />
+                </button>
+                <b>{transport.people}</b>
+                <button aria-label="多一人" disabled={transport.people >= 8} onClick={() => setTransport({ people: transport.people + 1 })}>
+                  <Plus />
+                </button>
+              </div>
+            </div>
+          </div>
+          <p className="hint">每段路會比較走路、電車、計程車{transport.car ? '、自駕' : ''}的時間和費用，自動選最划算的；計程車和租車費用由同行的人分攤。點每段交通可以自己換。</p>
+        </div>
         <p className="hint">第一天：落地、入境、到飯店放行李大約要 2~3 小時。最後一天：在機場要提早 2 小時，加上到機場的交通時間。</p>
         {!plan ? (
           <button className="primary wide" disabled={!candidates} onClick={build}>
@@ -232,6 +269,9 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
               r={results[i]}
               total={trip.days}
               pace={trip.pace}
+              onLegMode={setLegMode}
+              people={transport.people}
+              jpyTwd={settings.jpyTwd ?? 0.21}
               from={i > 0 ? (stays[i - 1] ?? null) : null}
               to={i < trip.days - 1 ? (stays[i] ?? null) : null}
               open={open}
@@ -289,6 +329,9 @@ function Day(props: {
   /** 前一晚、這一晚住哪 */
   from: Stay | null;
   to: Stay | null;
+  onLegMode: (key: string, m: Mode | null) => void;
+  people: number;
+  jpyTwd: number;
   open: string | null;
   setOpen: (id: string | null) => void;
   onMove: (id: string, day: number, index?: number) => void;
@@ -333,9 +376,21 @@ function Day(props: {
               <dt>疲勞</dt>
               <dd className={`fat f-${r.fatigue}`}>{FATIGUE_LABEL[r.fatigue]}</dd>
             </div>
+            <div>
+              <dt>交通費／人</dt>
+              <dd title={`約 NT$${Math.round(r.yen * props.jpyTwd)}`}>{yen(r.yen)}</dd>
+            </div>
           </dl>
         )}
       </header>
+      {r.carDay && (
+        <p className="car-day">
+          <CarFront aria-hidden />
+          <span>
+            這天建議<b>租車自駕</b>：景點比較分散，開車比搭車省很多時間。租車一天約 {yen(CAR_DAY_YEN)}（小型車含保險），{props.people > 1 ? `${props.people} 人分攤，` : ''}已算進交通費。
+          </span>
+        </p>
+      )}
 
       {spots.length === 0 ? (
         <p className="day-empty">
@@ -366,17 +421,7 @@ function Day(props: {
             const prev = idx > 0 ? spots[idx - 1] : null;
             return (
               <li key={s.id} className="tl-stop-wrap">
-                {it.leg && prev && (
-                  <div className="tl-leg">
-                    {it.leg.mode === 'walk' ? <Footprints aria-hidden /> : <TrainFront aria-hidden />}
-                    <span>
-                      {it.leg.mode === 'walk' ? '步行' : '搭車約'} {dur(it.leg.minutes)}
-                    </span>
-                    <a href={gmLeg(prev, s, it.leg.mode === 'walk' ? 'walking' : 'transit')} target="_blank" rel="noopener">
-                      路線
-                    </a>
-                  </div>
-                )}
+                {it.leg && prev && <LegRow leg={it.leg} from={prev} to={s} onPick={(m) => props.onLegMode(legKey(prev, s), m)} />}
                 <div className={`tl-stop s-${s.status}`}>
                   <time>{fmt(it.arrive)}</time>
                   <button className="tl-main" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)}>

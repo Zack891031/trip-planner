@@ -56,6 +56,9 @@ const conflicts = (g: Spot[], d: DayInfo) => (d.date ? g.filter((s) => closedWee
  * 5. 每天各自排出最順的順序
  */
 export function buildPlan(spots: Spot[], trip: Trip): string[][] {
+  neighbors = new Map();
+  const going = spots.filter((s) => s.status === 'must' || s.status === 'maybe');
+  for (const s of going) neighbors.set(s, going.filter((o) => o !== s && distanceKm(o, s) <= WALKABLE_KM));
   const mult = PACE[trip.pace].stay;
   const infos = dayInfos(trip);
   const caps = infos.map(capacityOf);
@@ -114,11 +117,16 @@ export function buildPlan(spots: Spot[], trip: Trip): string[][] {
     }
   }
 
-  const ordered = groups.map((g, i) => orderDay(g, infos[i], trip.pace));
+  const ordered = groups.map((g, i) => orderDay(g, infos[i], trip));
   const pool = spots.filter((s) => s.status === 'maybe' && !ordered.some((g) => g.includes(s)));
-  const balanced = balance(ordered, pool, infos, trip).map((g, i) => orderDay(g, infos[i], trip.pace));
-  return chain(balanced, infos, trip).map((g, i) => orderDay(g, infos[i], trip.pace).map((s) => s.id));
+  const balanced = balance(ordered, pool, infos, trip).map((g, i) => orderDay(g, infos[i], trip));
+  return chain(balanced, infos, trip).map((g, i) => orderDay(g, infos[i], trip).map((s) => s.id));
 }
+
+/** 走路就到的距離：這麼近的景點應該排在同一天 */
+const WALKABLE_KM = 1.2;
+/** 每個景點走路就到的其他景點（buildPlan 開始時算好） */
+let neighbors = new Map<Spot, Spot[]>();
 
 /** 各種步調下，一天的疲勞度希望不要超過多少 */
 const FATIGUE_TARGET = { relaxed: 45, normal: 62, packed: 78 } as const;
@@ -129,16 +137,18 @@ const FATIGUE_TARGET = { relaxed: 45, normal: 62, packed: 78 } as const;
  */
 function dayCost(g: Spot[], info: DayInfo, trip: Trip) {
   if (!g.length) return 0;
-  const r = computeDay(g, info, trip.pace);
+  const r = computeDay(g, info, trip);
   const over = Math.max(0, r.score - FATIGUE_TARGET[trip.pace]);
-  return r.travelMin + r.penalty + 0.02 * r.score ** 2 + 4 * over;
+  // 走路就到的景點被拆到不同天：之後還要特地再跑一趟
+  const split = g.reduce((t, s) => t + (neighbors.get(s) ?? []).filter((n) => !g.includes(n)).length, 0);
+  return split * 30 + r.travelMin + r.penalty + 0.02 * r.score ** 2 + 4 * over + r.yen / 50;
 }
 
 /** 排進行程的「可去」景點有多少價值（越多文章推薦越值得去） */
 const maybeValue = (s: Spot) => 80 + 30 * mentionCount(s);
 
 /** 拿掉景點後重新排順序（景點不多時才做，避免太慢） */
-const tidy = (g: Spot[], info: DayInfo, trip: Trip) => (g.length <= 8 ? orderDay(g, info, trip.pace) : g);
+const tidy = (g: Spot[], info: DayInfo, trip: Trip) => (g.length <= 8 ? orderDay(g, info, trip) : g);
 
 /** 把景點插到這天最好的位置 */
 function bestInsert(g: Spot[], s: Spot, info: DayInfo, trip: Trip) {
