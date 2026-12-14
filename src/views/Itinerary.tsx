@@ -177,7 +177,7 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
             </label>
             <label className="check">
               <input type="checkbox" checked={transport.car} onChange={(e) => setTransport({ car: e.target.checked })} />
-              <span>可以租車自駕（需要國際駕照）</span>
+              <span>可以租車自駕（台灣駕照要帶日文譯本）</span>
             </label>
             <div className="tp-people">
               <span>幾個人</span>
