@@ -301,6 +301,10 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
                 findNearby({ around: days[i], label: `第 ${i + 1} 天附近`, done: (n) => (n ? `找到 ${n} 個，列在第 ${i + 1} 天的空檔推薦` : '附近沒有找到新的推薦') })
               }
               nearbyBusy={nearbyBusy}
+              onToday={() => {
+                useUI.setState({ todayDay: i });
+                go('today');
+              }}
               onReorder={() => reorder(i)}
               onLighten={() => lighten(i)}
               onMap={() => {
@@ -450,6 +454,7 @@ function Day(props: {
   onAddGap: (s: Spot) => void;
   onAskNearby: () => void;
   nearbyBusy: boolean;
+  onToday: () => void;
 }) {
   const { info, spots, r, total, pace, open, setOpen, onMove, from, to } = props;
   const i = info.index;
@@ -652,6 +657,10 @@ function Day(props: {
           <button onClick={props.onMap}>
             <MapIcon aria-hidden />
             地圖
+          </button>
+          <button onClick={props.onToday}>
+            <Navigation aria-hidden />
+            當天模式
           </button>
           {spots.length > 2 && (
             <button onClick={props.onReorder}>

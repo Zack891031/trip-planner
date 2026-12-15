@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CalendarDays, GalleryHorizontalEnd, MapPin, Pencil, Settings2 } from 'lucide-react';
+import { CalendarDays, GalleryHorizontalEnd, MapPin, Navigation, Pencil, Settings2 } from 'lucide-react';
 import { useStore } from './store';
 import { useGeoVerifier, useHashRoute, usePhotoFetcher } from './hooks';
 import { usePlanSync } from './planSync';
@@ -8,6 +8,8 @@ import { Collect } from './views/Collect';
 import { Spots } from './views/Spots';
 import { Settings } from './views/Settings';
 import { Itinerary } from './views/Itinerary';
+import { Today } from './views/Today';
+import { tripDayIndex } from './plan/today';
 import { TripSheet } from './components/TripSheet';
 import { KeySheet } from './components/KeySheet';
 import { STATUS_LABEL, type Status } from './types';
@@ -32,8 +34,14 @@ function migrateHash(): 'list' | 'map' {
   return h === 'map' ? 'map' : 'list';
 }
 
-const ROUTES = ['collect', 'spots', 'plan', 'settings'] as const;
+const onTrip = () => {
+  const { plan, trip } = useStore.getState();
+  return !!plan && tripDayIndex(trip) !== null;
+};
+
+const ROUTES = ['today', 'collect', 'spots', 'plan', 'settings'] as const;
 const TABS: [Route, string, typeof MapPin][] = [
+  ['today', '今天', Navigation],
   ['collect', '收集', GalleryHorizontalEnd],
   ['spots', '景點', MapPin],
   ['plan', '行程', CalendarDays],
@@ -46,8 +54,9 @@ export default function App() {
   const [spotsView] = useState(migrateHash);
   // 先讀分享參數（會把網址改成 #collect），再決定目前頁面
   const [shared] = useState<string | null>(readShared);
-  const [route, go] = useHashRoute(ROUTES, 'collect');
-  const { spots, trip, usage, settings } = useStore();
+  // 旅行期間打開 App：直接到「今天」
+  const [route, go] = useHashRoute(ROUTES, onTrip() ? 'today' : 'collect');
+  const { spots, trip, usage, settings, plan } = useStore();
   const planChanges = useStore((s) => s.plan?.changes?.length ?? 0);
   const { toast: toastMsg, keyOpen, tripSheet } = useUI();
 
@@ -81,6 +90,7 @@ export default function App() {
   const counts = (['must', 'maybe', 'unsorted'] as Status[]).map((s) => [s, spots.filter((x) => x.status === s).length] as const);
   const spent = usage.reduce((t, u) => t + u.usd, 0);
   const first = dayInfos(trip)[0]?.date;
+  const showToday = route === 'today' || (!!plan && tripDayIndex(trip) !== null);
 
   return (
     <div className="app">
@@ -124,8 +134,8 @@ export default function App() {
             })}
           </div>
         )}
-        <nav className="tabs" aria-label="主要頁面">
-          {TABS.map(([r, label, Icon]) => (
+        <nav className={`tabs${showToday ? ' four' : ''}`} aria-label="主要頁面">
+          {TABS.filter(([r]) => r !== 'today' || showToday).map(([r, label, Icon]) => (
             <a key={r} href={`#${r}`} aria-current={route === r ? 'page' : undefined} onClick={() => go(r)}>
               <Icon aria-hidden />
               <span>{label}</span>
@@ -137,6 +147,7 @@ export default function App() {
       </header>
 
       <main>
+        {route === 'today' && <Today />}
         {route === 'collect' && <Collect />}
         {route === 'spots' && <Spots initial={spotsView} />}
         {route === 'plan' && <Itinerary toast={toast} />}

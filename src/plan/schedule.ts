@@ -34,7 +34,10 @@ const LUNCH = 11 * 60 + 45;
 const DINNER = 18 * 60;
 
 /** 照順序走一遍這一天，算出每站的時間、注意事項與疲勞度 */
-export function computeDay(spots: Spot[], info: DayInfo, trip: Trip, legModes?: Record<string, Mode>): DayResult {
+/**
+ * mealsAfter（旅途中用）：從這個時間才開始算行程，已經過了很久的那一餐就當作吃過了，不再排進去。
+ */
+export function computeDay(spots: Spot[], info: DayInfo, trip: Trip, legModes?: Record<string, Mode>, mealsAfter?: number): DayResult {
   const pace = trip.pace;
   const transport = trip.transport ?? DEFAULT_TRANSPORT;
   const { legs, carDay } = planLegs(spots, transport, legModes);
@@ -42,8 +45,9 @@ export function computeDay(spots: Spot[], info: DayInfo, trip: Trip, legModes?: 
   const mealLen = pace === 'relaxed' ? 75 : pace === 'packed' ? 45 : 60;
   const items: Item[] = [];
   let t = info.start;
-  let lunch = false;
-  let dinner = false;
+  // 過了用餐時間 90 分鐘以上才出發，那一餐就不排了
+  let lunch = mealsAfter !== undefined && mealsAfter > LUNCH + 90;
+  let dinner = mealsAfter !== undefined && mealsAfter > DINNER + 90;
   let travelMin = 0;
   let walkKm = 0;
   let transits = 0;

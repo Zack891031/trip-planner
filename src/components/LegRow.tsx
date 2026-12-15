@@ -6,7 +6,7 @@ import { MODE_LABEL, yen, type Leg, type LegOption, type Mode } from '../plan/tr
 import type { Spot } from '../types';
 
 export const MODE_ICON: Record<Mode, typeof TrainFront> = { walk: Footprints, transit: TrainFront, taxi: CarTaxiFront, car: CarFront };
-const GM_MODE: Record<Mode, 'walking' | 'transit' | 'driving'> = { walk: 'walking', transit: 'transit', taxi: 'driving', car: 'driving' };
+export const GM_MODE: Record<Mode, 'walking' | 'transit' | 'driving'> = { walk: 'walking', transit: 'transit', taxi: 'driving', car: 'driving' };
 
 /** 「約 ¥1,300–1,600」「¥230」「免費」 */
 export function fareText(o: LegOption) {
@@ -17,7 +17,7 @@ export function fareText(o: LegOption) {
 }
 
 /** 時間軸上的簡短版本：「¥700–800」「¥200」 */
-const shortFare = (o: LegOption) => (o.mode === 'taxi' ? `${yen(o.yen)}–${o.yenHigh!.toLocaleString('en-US')}` : yen(o.yen));
+export const shortFare = (o: LegOption) => (o.mode === 'taxi' ? `${yen(o.yen)}–${o.yenHigh!.toLocaleString('en-US')}` : yen(o.yen));
 
 /** 兩站之間的交通：顯示目前的方式，點開可以換成走路、電車、計程車、自駕 */
 export function LegRow({ leg, from, to, onPick }: { leg: Leg; from: Spot; to: Spot; onPick: (m: Mode | null) => void }) {

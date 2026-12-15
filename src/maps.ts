@@ -21,6 +21,11 @@ export function gmNavigate(s: Place, mode: TravelMode = 'transit') {
   return `https://www.google.com/maps/dir/?api=1&destination=${q(s)}&travelmode=${mode}`;
 }
 
+/** 從「目前位置」導航到一個地名（住宿區域、機場） */
+export function gmNavigateTo(query: string, mode: TravelMode = 'transit') {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}&travelmode=${mode}`;
+}
+
 /** Google 地圖一條路線最多 10 個點（起點 + 8 個中途點 + 終點） */
 export const MAX_ROUTE_STOPS = 10;
 

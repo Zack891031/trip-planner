@@ -6,6 +6,7 @@ import type { Stay } from './plan/hubs';
 import { DEFAULT_TRANSPORT, type Mode } from './plan/transport';
 import { distanceKm, normalizeName } from './geo';
 import { autoName, timesFromFlight } from './plan/flight';
+import type { Visit } from './plan/today';
 
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
 
@@ -56,6 +57,10 @@ interface State {
   stays: (Stay | null)[];
   setStays: (s: (Stay | null)[]) => void;
   setStayNight: (n: number, s: Stay | null) => void;
+  /** 旅途中每一站的進度，key 是「第幾天:景點 id」 */
+  visits: Record<string, Visit>;
+  setVisit: (key: string, v: Visit | null) => void;
+  clearVisits: (day: number) => void;
   importAll: (data: Pick<State, 'trip' | 'articles' | 'spots'> & { plan?: Plan | null; stays?: (Stay | null)[] }) => void;
   reset: () => void;
 }
@@ -73,7 +78,15 @@ export const useStore = create<State>()(
       usage: [],
       plan: null,
       stays: [],
+      visits: {},
 
+      setVisit: (key, v) => {
+        const visits = { ...get().visits };
+        if (v) visits[key] = v;
+        else delete visits[key];
+        set({ visits });
+      },
+      clearVisits: (day) => set({ visits: Object.fromEntries(Object.entries(get().visits).filter(([k]) => !k.startsWith(`${day}:`))) }),
       setStays: (stays) => set({ stays }),
       setStayNight: (n, s) => {
         const stays = [...get().stays];
@@ -212,12 +225,12 @@ export const useStore = create<State>()(
 
       importAll: (data) =>
         set({ trip: { ...defaultTrip, setup: true, ...data.trip }, articles: data.articles, spots: data.spots, plan: data.plan ?? null, stays: data.stays ?? [], history: [] }),
-      reset: () => set({ trip: { ...defaultTrip, setup: false }, articles: [], spots: [], plan: null, stays: [], history: [] }),
+      reset: () => set({ trip: { ...defaultTrip, setup: false }, articles: [], spots: [], plan: null, stays: [], visits: {}, history: [] }),
     }),
     {
       name: 'trip-planner-v1',
       version: 1,
-      partialize: (s) => ({ trip: s.trip, settings: s.settings, articles: s.articles, spots: s.spots, usage: s.usage, plan: s.plan, stays: s.stays }),
+      partialize: (s) => ({ trip: s.trip, settings: s.settings, articles: s.articles, spots: s.spots, usage: s.usage, plan: s.plan, stays: s.stays, visits: s.visits }),
       // 舊版資料缺少的新欄位，補上預設值
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;

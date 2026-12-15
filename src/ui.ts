@@ -23,6 +23,8 @@ interface UI {
   /** 正在處理的文章 */
   job: { id: string; stage: string } | null;
   nearbyBusy: boolean;
+  /** 「今天」預覽哪一天；null = 依今天的日期 */
+  todayDay: number | null;
 }
 
 export const useUI = create<UI>()(() => ({
@@ -32,6 +34,7 @@ export const useUI = create<UI>()(() => ({
   tripSheet: null,
   job: null,
   nearbyBusy: false,
+  todayDay: null,
 }));
 
 let timer = 0;
@@ -50,7 +53,7 @@ export function withKey(then: () => void) {
 
 export const openTrip = (mode: 'setup' | 'edit' = 'edit') => useUI.setState({ tripSheet: mode });
 
-export type Route = 'collect' | 'spots' | 'plan' | 'settings';
+export type Route = 'today' | 'collect' | 'spots' | 'plan' | 'settings';
 export const go = (r: Route) => {
   if (location.hash.slice(1) !== r) location.hash = r;
 };
