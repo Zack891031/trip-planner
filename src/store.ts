@@ -5,6 +5,7 @@ import type { UsageEntry } from './cost';
 import type { Stay } from './plan/hubs';
 import { DEFAULT_TRANSPORT, type Mode } from './plan/transport';
 import { distanceKm, normalizeName } from './geo';
+import { autoName, timesFromFlight } from './plan/flight';
 
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
 
@@ -114,7 +115,14 @@ export const useStore = create<State>()(
       },
       clearUsage: () => set({ usage: [], articles: get().articles.map((a) => ({ ...a, costUsd: undefined })) }),
 
-      setTrip: (t) => set({ trip: { ...get().trip, ...t } }),
+      // 機票時間改了就重算第一天、最後一天的時間；名稱沒自己改過就跟著目的地和天數
+      setTrip: (t) => {
+        const next = { ...get().trip, ...t };
+        if ('flight' in t) Object.assign(next, timesFromFlight(next.flight));
+        if (t.name !== undefined) next.nameCustom = !!t.name.trim() && t.name !== autoName(next);
+        if (!next.nameCustom) next.name = autoName(next);
+        set({ trip: next });
+      },
       setSettings: (s) => set({ settings: { ...get().settings, ...s } }),
 
       addArticle: (a) => {
@@ -184,8 +192,8 @@ export const useStore = create<State>()(
       removeSpot: (id) => set({ spots: get().spots.filter((x) => x.id !== id) }),
 
       importAll: (data) =>
-        set({ trip: { ...defaultTrip, ...data.trip }, articles: data.articles, spots: data.spots, plan: data.plan ?? null, stays: data.stays ?? [], history: [] }),
-      reset: () => set({ trip: defaultTrip, articles: [], spots: [], plan: null, stays: [], history: [] }),
+        set({ trip: { ...defaultTrip, setup: true, ...data.trip }, articles: data.articles, spots: data.spots, plan: data.plan ?? null, stays: data.stays ?? [], history: [] }),
+      reset: () => set({ trip: { ...defaultTrip, setup: false }, articles: [], spots: [], plan: null, stays: [], history: [] }),
     }),
     {
       name: 'trip-planner-v1',
@@ -194,7 +202,11 @@ export const useStore = create<State>()(
       // 舊版資料缺少的新欄位，補上預設值
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;
-        return { ...current, ...p, settings: { ...current.settings, ...p.settings }, trip: { ...current.trip, ...p.trip } };
+        const trip = { ...current.trip, ...p.trip };
+        // 舊版沒有「建立旅行」：已經有資料的就不再問
+        if (trip.setup === undefined) trip.setup = !!(p.spots?.length || p.articles?.length);
+        if (trip.nameCustom === undefined) trip.nameCustom = trip.name !== defaultTrip.name;
+        return { ...current, ...p, settings: { ...current.settings, ...p.settings }, trip };
       },
     },
   ),

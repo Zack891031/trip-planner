@@ -84,14 +84,3 @@ export function useHashRoute<T extends string>(routes: readonly T[], fallback: T
   };
   return [route, go] as const;
 }
-
-export function useToast() {
-  const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
-  const t = useRef<number>(0);
-  const show = (text: string, kind: 'ok' | 'err' = 'ok') => {
-    setMsg({ text, kind });
-    clearTimeout(t.current);
-    t.current = window.setTimeout(() => setMsg(null), kind === 'err' ? 7000 : 3500);
-  };
-  return [msg, show, () => setMsg(null)] as const;
-}

@@ -72,8 +72,28 @@ export interface Article {
   error?: string;
 }
 
+/** 機票：降落、起飛的機場和時間（HH:MM）；還沒訂就整個空著 */
+export interface Flight {
+  /** 去程降落的機場代碼 */
+  in?: string;
+  /** 回程起飛的機場代碼 */
+  out?: string;
+  land?: string;
+  takeoff?: string;
+}
+
 export interface Trip {
   name: string;
+  /** 使用者自己改過名稱；沒改過就依目的地和天數自動命名 */
+  nameCustom?: boolean;
+  /** 已經走過「建立旅行」；舊資料有景點的視為已建立 */
+  setup?: boolean;
+  /** 目的地，例如「關西」 */
+  region?: string;
+  /** 天數還沒決定：先用 days 估算，容量條改成顯示「建議幾天」 */
+  daysTbd?: boolean;
+  /** 已經訂好的機票；有填時間的話，arriveTime、leaveTime 由它換算 */
+  flight?: Flight;
   startDate: string;
   days: number;
   pace: Pace;
@@ -81,7 +101,7 @@ export interface Trip {
   arriveTime: string;
   /** 最後一天幾點要結束（出發去機場），HH:MM */
   leaveTime: string;
-  /** 進出的機場代碼；空白 = 依景點自動判斷 */
+  /** 沒有機票時，想從哪個機場進出；空白 = 依景點自動判斷（有機票時以 flight 為準） */
   airport?: string;
   /** 交通方式偏好；舊資料沒有 */
   transport?: Transport;

@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, CircleHelp, Undo2, X } from 'lucide-react';
+import { capacity } from '../plan/capacity';
+import { toast } from '../ui';
 import { useStore } from '../store';
 import type { Status } from '../types';
 import { Facts, Highlights, MapActions, Quotes, Tips, mentionCount } from '../components/SpotInfo';
 import { Gallery } from '../components/Gallery';
 
-export function Triage({ goList, goArticles }: { goList: () => void; goArticles: () => void }) {
-  const { spots, articles, setStatus, undo, history } = useStore();
+/** 分類卡片：一次一張，照片在上，看完決定必去、可去、不去 */
+export function TriageDeck() {
+  const { spots, articles, setStatus, undo, history, trip, setTrip } = useStore();
   const queue = spots
     .filter((s) => s.status === 'unsorted')
     .sort((a, b) => mentionCount(b) - mentionCount(a) || a.createdAt - b.createdAt);
@@ -18,65 +21,37 @@ export function Triage({ goList, goArticles }: { goList: () => void; goArticles:
   const decide = (st: Status) => {
     if (!cur) return;
     setDx(0);
+    const before = st === 'must' && !trip.daysTbd ? capacity(spots, trip).over : true;
     setStatus(cur.id, st);
+    // 這一張讓必去塞不下了：提醒一次，可以直接加天數
+    if (!before) {
+      const after = capacity(useStore.getState().spots, trip);
+      if (after.over)
+        toast(`必去已經塞不下 ${trip.days} 天了，建議排 ${after.suggest} 天`, 'ok', { label: `改成 ${after.suggest} 天`, run: () => setTrip({ days: after.suggest }) });
+    }
   };
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input,textarea,select')) return;
-      if (e.key === 'ArrowRight') decide('must');
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') decide('maybe');
-      else if (e.key === 'ArrowLeft') decide('skip');
-      else if ((e.metaKey || e.ctrlKey) && e.key === 'z') undo();
+      if ((e.target as HTMLElement).closest('input,textarea,select,dialog')) return;
+      const pick: Record<string, Status> = { ArrowRight: 'must', ArrowDown: 'maybe', ArrowUp: 'maybe', ArrowLeft: 'skip' };
+      if (pick[e.key]) {
+        // 方向鍵不要順便捲動頁面
+        e.preventDefault();
+        decide(pick[e.key]);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === 'z') undo();
     };
     addEventListener('keydown', on);
     return () => removeEventListener('keydown', on);
   });
 
-  if (!cur) {
-    const must = spots.filter((s) => s.status === 'must').length;
-    const maybe = spots.filter((s) => s.status === 'maybe').length;
-    return (
-      <section className="view triage">
-        <div className="terminal">
-          {spots.length === 0 ? (
-            <>
-              <h2>還沒有景點</h2>
-              <p>先加入一篇旅遊文章，AI 會把裡面的景點排成卡片給你分類。</p>
-              <button className="primary" onClick={goArticles}>
-                加入文章
-              </button>
-            </>
-          ) : (
-            <>
-              <h2>全部分好了</h2>
-              <p className="tally">
-                <span className="c-must">必去 {must}</span>
-                <span className="c-maybe">可去 {maybe}</span>
-              </p>
-              <div className="row center">
-                <button className="primary" onClick={goList}>
-                  看清單、找周邊推薦
-                </button>
-                {history.length > 0 && (
-                  <button onClick={undo}>
-                    <Undo2 aria-hidden />
-                    復原上一個
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </section>
-    );
-  }
+  if (!cur) return null;
 
   const n = mentionCount(cur);
   const lean = dx > 60 ? 'must' : dx < -60 ? 'skip' : null;
 
   return (
-    <section className="view triage">
+    <section className="triage" aria-label="分類景點">
       <div className="sign-wrap">
         <article
           className={`sign${lean ? ' lean-' + lean : ''}`}

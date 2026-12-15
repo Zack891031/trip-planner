@@ -2,8 +2,9 @@ import { useMemo } from 'react';
 import { BedDouble, Check, ExternalLink, MapPin, Plane, TrainFront } from 'lucide-react';
 import { useStore } from '../store';
 import type { Spot } from '../types';
-import { AIRPORTS, type Stay } from '../plan/hubs';
-import { advise, nightCost, segments, type Suggestion } from '../plan/lodging';
+import type { Stay } from '../plan/hubs';
+import { advise, nightCost, segments, type Airports, type Suggestion } from '../plan/lodging';
+import { openTrip } from '../ui';
 import { dateLabel, dur, type DayInfo } from '../plan/time';
 
 const iso = (d: Date) => d.toLocaleDateString('sv');
@@ -21,10 +22,9 @@ const gmHotels = (s: Stay) => `https://www.google.com/maps/search/?api=1&query=$
 const nightsLabel = (from: number, to: number) => (from === to ? `第 ${from + 1} 晚` : `第 ${from + 1}～${to + 1} 晚`);
 const same = (a: (Stay | null)[], b: Stay[]) => a.length === b.length && b.every((s, n) => a[n]?.id === s.id);
 
-export function Lodging({ days, infos }: { days: Spot[][]; infos: DayInfo[] }) {
-  const { trip, setTrip, stays, setStays, setStayNight } = useStore();
-  const airport = AIRPORTS.find((a) => a.code === trip.airport);
-  const advice = useMemo(() => advise(days, airport), [days, airport]);
+export function Lodging({ days, infos, airports }: { days: Spot[][]; infos: DayInfo[]; airports: Airports & { auto: boolean } }) {
+  const { stays, setStays, setStayNight } = useStore();
+  const advice = useMemo(() => advise(days, airports), [days, airports]);
   const nights = days.length - 1;
 
   if (nights < 1) return <p className="empty">一天來回，不用住宿。</p>;
@@ -75,20 +75,16 @@ export function Lodging({ days, infos }: { days: Spot[][]; infos: DayInfo[] }) {
         <p className="hint">
           依每天第一站和最後一站，估算往返住宿的時間。第一晚含機場到住宿，回程日沒排景點的話含住宿到機場。換飯店會算進搬行李的時間，真的比較省才會建議。
         </p>
-        <label className="ap">
+        <p className="ap">
+          <Plane aria-hidden />
           <span>
-            <Plane aria-hidden />
-            進出機場
+            {airports.arr.code === airports.dep.code ? `${airports.arr.name}進出` : `${airports.arr.name}進、${airports.dep.name}出`}
+            {airports.auto && <small>（還沒訂機票，先用離景點最近的機場）</small>}
           </span>
-          <select value={trip.airport ?? ''} onChange={(e) => setTrip({ airport: e.target.value || undefined })}>
-            <option value="">自動（{advice.airport.name}）</option>
-            {AIRPORTS.map((a) => (
-              <option key={a.code} value={a.code}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          <button className="link" onClick={() => openTrip()}>
+            {airports.auto ? '填機票' : '改'}
+          </button>
+        </p>
       </div>
 
       {option(
@@ -146,7 +142,7 @@ export function Lodging({ days, infos }: { days: Spot[][]; infos: DayInfo[] }) {
                   </option>
                 ))}
               </select>
-              <span className="n-min">{s ? `${dur(nightCost(s, n, days, advice.airport))}` : ''}</span>
+              <span className="n-min">{s ? `${dur(nightCost(s, n, days, advice.airports))}` : ''}</span>
             </li>
           ))}
         </ul>

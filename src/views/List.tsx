@@ -1,22 +1,23 @@
 import { useState } from 'react';
-import { ChevronDown, Footprints, Map as MapIcon, Search, Sparkles, Trash2, Upload } from 'lucide-react';
+import { ChevronDown, ChevronRight, Footprints, Map as MapIcon, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useStore } from '../store';
 import { STATUS_LABEL, type Spot, type Status } from '../types';
 import { Facts, Highlights, MapActions, Quotes, Tips, mentionCount, stayText } from '../components/SpotInfo';
 import { Gallery } from '../components/Gallery';
 import { ExportSheet } from '../components/ExportSheet';
 import { Photo } from '../components/Photo';
-import { describeError, suggestNearby } from '../ai';
+import { findNearby } from '../importer';
+import { go, useUI } from '../ui';
 import { MAX_ROUTE_STOPS, gmRoute, orderByNearest } from '../maps';
-import { twd } from '../cost';
 
 const FILTERS: (Status | 'all')[] = ['all', 'must', 'maybe', 'unsorted', 'skip'];
 
 export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err') => void; showOnMap: (id: string) => void }) {
-  const { spots, articles, settings, setStatus, removeSpot, mergeSpots, addUsage } = useStore();
+  const { spots, articles, settings, setStatus, removeSpot } = useStore();
+  const busy = useUI((s) => s.nearbyBusy);
   const [filter, setFilter] = useState<Status | 'all'>('all');
   const [open, setOpen] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const unsorted = spots.filter((s) => s.status === 'unsorted').length;
   const [q, setQ] = useState('');
   const [exporting, setExporting] = useState(false);
 
@@ -34,34 +35,19 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
   }
   const order: Record<Status, number> = { must: 0, maybe: 1, unsorted: 2, skip: 3 };
 
-  async function nearby() {
-    if (!settings.apiKey) return toast('請先到「設定」輸入 Claude API 金鑰', 'err');
-    if (!must.length) return toast('先把至少一個景點標成「必去」', 'err');
-    setBusy(true);
-    let usd = 0;
-    try {
-      const out = await suggestNearby({
-        apiKey: settings.apiKey,
-        model: settings.model,
-        must,
-        known: spots,
-        perSpot: must.length > 8 ? 2 : 3,
-        onUsage: (u) => {
-          usd += u.usd;
-          addUsage({ ...u, kind: 'nearby', label: `周邊推薦（${must.length} 個必去）` });
-        },
-      });
-      const r = mergeSpots(out);
-      toast(`新增 ${r.added} 個周邊推薦，花費 ${twd(usd, settings.usdTwd)}，到「分類」決定要不要去`);
-    } catch (e) {
-      toast(describeError(e), 'err');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <section className="view list">
+      {unsorted > 0 && (
+        <button className="next-bar" onClick={() => go('collect')}>
+          <span>
+            還有 <b>{unsorted}</b> 個景點沒分類
+          </span>
+          <span className="go">
+            去分類
+            <ChevronRight aria-hidden />
+          </span>
+        </button>
+      )}
       <div className="toolbar">
         <div className="chips scroll" role="tablist" aria-label="篩選">
           {FILTERS.map((f) => (
@@ -79,7 +65,7 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
       </div>
 
       <div className="actions-bar">
-        <button className="primary small" disabled={busy || !must.length} onClick={nearby}>
+        <button className="primary small" disabled={busy || !must.length} onClick={findNearby}>
           <Sparkles aria-hidden />
           {busy ? '尋找中…' : '必去景點周邊推薦'}
         </button>
@@ -89,7 +75,7 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
         </button>
       </div>
 
-      {shown.length === 0 && <p className="empty">{spots.length ? '沒有符合的景點。' : '還沒有景點，先到「文章」加入旅遊文章。'}</p>}
+      {shown.length === 0 && <p className="empty">{spots.length ? '沒有符合的景點。' : '還沒有景點，先到「收集」加入旅遊文章。'}</p>}
 
       {[...groups].map(([city, areas]) => (
         <div key={city} className="city">

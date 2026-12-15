@@ -1,0 +1,57 @@
+import { create } from 'zustand';
+import { useStore } from './store';
+
+/** 不需要存起來的畫面狀態：提示訊息、彈出視窗、背景工作 */
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+interface Toast {
+  text: string;
+  kind: 'ok' | 'err';
+  action?: ToastAction;
+}
+
+interface UI {
+  toast: Toast | null;
+  /** 等使用者輸入金鑰後要繼續做的事 */
+  keyPending: (() => void) | null;
+  keyOpen: boolean;
+  /** 旅行設定：setup = 第一次建立（分步驟），edit = 之後調整 */
+  tripSheet: 'setup' | 'edit' | null;
+  /** 正在處理的文章 */
+  job: { id: string; stage: string } | null;
+  nearbyBusy: boolean;
+}
+
+export const useUI = create<UI>()(() => ({
+  toast: null,
+  keyPending: null,
+  keyOpen: false,
+  tripSheet: null,
+  job: null,
+  nearbyBusy: false,
+}));
+
+let timer = 0;
+export function toast(text: string, kind: 'ok' | 'err' = 'ok', action?: ToastAction) {
+  useUI.setState({ toast: { text, kind, action } });
+  clearTimeout(timer);
+  timer = window.setTimeout(() => useUI.setState({ toast: null }), action ? 8000 : kind === 'err' ? 7000 : 3500);
+}
+export const closeToast = () => useUI.setState({ toast: null });
+
+/** 有金鑰就直接做；沒有就先跳出輸入金鑰的視窗，存好後接著做 */
+export function withKey(then: () => void) {
+  if (useStore.getState().settings.apiKey) return then();
+  useUI.setState({ keyOpen: true, keyPending: then });
+}
+
+export const openTrip = (mode: 'setup' | 'edit' = 'edit') => useUI.setState({ tripSheet: mode });
+
+export type Route = 'collect' | 'spots' | 'plan' | 'settings';
+export const go = (r: Route) => {
+  if (location.hash.slice(1) !== r) location.hash = r;
+};
+export const currentRoute = () => location.hash.slice(1);

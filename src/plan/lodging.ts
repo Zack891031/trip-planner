@@ -15,6 +15,12 @@ export function nearestAirport(spots: P[]): Airport {
   return AIRPORTS.filter((a) => !a.domestic).reduce((a, b) => (distanceKm(b, c) < distanceKm(a, c) ? b : a));
 }
 
+/** 去程降落、回程起飛的機場（可以不同） */
+export interface Airports {
+  arr: Airport;
+  dep: Airport;
+}
+
 /** 機場到住宿：有直達交通的區域打 85 折 */
 const airportLeg = (s: Stay, ap: Airport) => Math.round(travel(s, ap) * (s.direct?.includes(ap.code) ? 0.85 : 1));
 
@@ -40,7 +46,7 @@ export function candidates(days: Spot[][]): Stay[] {
  * 第 n 晚住在 s 的通勤分鐘數：第 n 天最後一站回住宿 + 第 n+1 天從住宿到第一站。
  * 第一晚加上「機場 → 住宿放行李 → 第一天第一站」；回程日沒有景點就直接從住宿去機場。
  */
-export function nightCost(s: Stay, n: number, days: Spot[][], ap: Airport) {
+export function nightCost(s: Stay, n: number, days: Spot[][], ap: Airports) {
   const nights = days.length - 1;
   const today = days[n] ?? [];
   const next = days[n + 1] ?? [];
@@ -48,10 +54,10 @@ export function nightCost(s: Stay, n: number, days: Spot[][], ap: Airport) {
   if (today.length) t += travel(today[today.length - 1], s);
   if (next.length) t += travel(s, next[0]);
   if (n === 0) {
-    t += airportLeg(s, ap);
+    t += airportLeg(s, ap.arr);
     if (today.length) t += travel(s, today[0]);
   }
-  if (n === nights - 1 && !next.length) t += airportLeg(s, ap);
+  if (n === nights - 1 && !next.length) t += airportLeg(s, ap.dep);
   return t;
 }
 
@@ -65,13 +71,13 @@ export interface Suggestion {
   switches: number;
 }
 
-function summarize(nights: Stay[], days: Spot[][], ap: Airport): Suggestion {
+function summarize(nights: Stay[], days: Spot[][], ap: Airports): Suggestion {
   const perNight = nights.map((s, n) => nightCost(s, n, days, ap));
   return { nights, perNight, travel: perNight.reduce((a, b) => a + b, 0), switches: nights.filter((s, n) => n > 0 && s.id !== nights[n - 1].id).length };
 }
 
 export interface LodgingAdvice {
-  airport: Airport;
+  airports: Airports;
   /** 全程住同一區，最好的前幾名 */
   single: Suggestion[];
   /** 換飯店比較省的話，最好的換法 */
@@ -79,9 +85,8 @@ export interface LodgingAdvice {
   candidates: Stay[];
 }
 
-export function advise(days: Spot[][], airport?: Airport): LodgingAdvice | null {
+export function advise(days: Spot[][], ap: Airports): LodgingAdvice | null {
   const nights = days.length - 1;
-  const ap = airport ?? nearestAirport(days.flat());
   const cands = candidates(days);
   if (nights < 1 || !cands.length) return null;
 
@@ -106,7 +111,7 @@ export function advise(days: Spot[][], airport?: Airport): LodgingAdvice | null 
   const split = summarize(top.path.map((i) => cands[i]), days, ap);
   // 省下的通勤時間要超過換飯店的成本才推薦
   const worth = split.switches > 0 && single[0].travel - split.travel > split.switches * SWITCH_MIN;
-  return { airport: ap, single, split: worth ? split : null, candidates: cands };
+  return { airports: ap, single, split: worth ? split : null, candidates: cands };
 }
 
 /** 連續住同一個地方的幾晚合成一段，例如「第 1~2 晚住難波」 */

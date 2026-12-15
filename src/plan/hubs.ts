@@ -19,22 +19,24 @@ export interface Airport {
   name: string;
   /** 只有國內線（從台灣出發不會用到，不自動選） */
   domestic?: boolean;
+  /** 到市區大約幾分鐘（換算第一天幾點能開始玩、最後一天幾點要出發） */
+  toCity: number;
   lat: number;
   lng: number;
 }
 
 export const AIRPORTS: Airport[] = [
-  { code: 'KIX', name: '關西機場', lat: 34.4347, lng: 135.244 },
-  { code: 'ITM', name: '伊丹機場', lat: 34.7855, lng: 135.4382, domestic: true },
-  { code: 'NRT', name: '成田機場', lat: 35.772, lng: 140.3929 },
-  { code: 'HND', name: '羽田機場', lat: 35.5494, lng: 139.7798 },
-  { code: 'FUK', name: '福岡機場', lat: 33.5859, lng: 130.451 },
-  { code: 'CTS', name: '新千歲機場', lat: 42.7752, lng: 141.6923 },
-  { code: 'NGO', name: '中部機場', lat: 34.8584, lng: 136.8054 },
-  { code: 'OKA', name: '那霸機場', lat: 26.1958, lng: 127.6459 },
-  { code: 'HIJ', name: '廣島機場', lat: 34.4361, lng: 132.9194 },
-  { code: 'KMQ', name: '小松機場', lat: 36.3946, lng: 136.4065 },
-  { code: 'SDJ', name: '仙台機場', lat: 38.1397, lng: 140.917 },
+  { code: 'KIX', name: '關西機場', toCity: 75, lat: 34.4347, lng: 135.244 },
+  { code: 'ITM', name: '伊丹機場', toCity: 30, lat: 34.7855, lng: 135.4382, domestic: true },
+  { code: 'NRT', name: '成田機場', toCity: 75, lat: 35.772, lng: 140.3929 },
+  { code: 'HND', name: '羽田機場', toCity: 40, lat: 35.5494, lng: 139.7798 },
+  { code: 'FUK', name: '福岡機場', toCity: 20, lat: 33.5859, lng: 130.451 },
+  { code: 'CTS', name: '新千歲機場', toCity: 60, lat: 42.7752, lng: 141.6923 },
+  { code: 'NGO', name: '中部機場', toCity: 45, lat: 34.8584, lng: 136.8054 },
+  { code: 'OKA', name: '那霸機場', toCity: 20, lat: 26.1958, lng: 127.6459 },
+  { code: 'HIJ', name: '廣島機場', toCity: 50, lat: 34.4361, lng: 132.9194 },
+  { code: 'KMQ', name: '小松機場', toCity: 45, lat: 36.3946, lng: 136.4065 },
+  { code: 'SDJ', name: '仙台機場', toCity: 30, lat: 38.1397, lng: 140.917 },
 ];
 
 export const HUBS: Stay[] = [

@@ -7,12 +7,12 @@ import {
   BedDouble,
   CalendarDays,
   Plane,
-  ChevronDown,
+  PlaneLanding,
+  ChevronRight,
   Info,
   Map as MapIcon,
-  Minus,
   Navigation,
-  Plus,
+  Settings2,
   Shuffle,
   Sparkles,
   Utensils,
@@ -21,7 +21,14 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store';
 import type { Pace, Spot } from '../types';
-import { buildPlan, planKey } from '../plan/assign';
+import { planKey } from '../plan/assign';
+import { buildItinerary } from '../actions';
+import { go, openTrip } from '../ui';
+import { hasFlight, tripAirports } from '../plan/flight';
+import { capacity } from '../plan/capacity';
+import { segments } from '../plan/lodging';
+import { MapView } from '../components/MapView';
+import { CapacityMeter } from '../components/CapacityMeter';
 import { FATIGUE_LABEL, computeDay, orderDay, type DayResult, type Fatigue } from '../plan/schedule';
 import { PACE, dateLabel, dayInfos, dur, fmt, legBetween, type DayInfo } from '../plan/time';
 import { dayColor } from '../plan/colors';
@@ -30,18 +37,21 @@ import { Highlights, Tips, mentionCount } from '../components/SpotInfo';
 import { Photo } from '../components/Photo';
 import { Lodging } from './Lodging';
 import { LegRow } from '../components/LegRow';
-import { CAR_DAY_YEN, DEFAULT_TRANSPORT, PRIORITY_LABEL, legKey, yen, type Mode, type Priority } from '../plan/transport';
+import { CAR_DAY_YEN, DEFAULT_TRANSPORT, legKey, yen, type Mode } from '../plan/transport';
 import type { Stay } from '../plan/hubs';
 
 /** 依節奏決定哪種疲勞程度要提醒 */
 const ALERT: Record<Pace, Fatigue[]> = { relaxed: ['tiring', 'exhausting'], normal: ['exhausting'], packed: [] };
 
-export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok' | 'err') => void; showDayOnMap: (day: number) => void }) {
-  const { trip, setTrip, spots, plan, setPlan, moveInPlan, setDay, stays, setLegMode, settings } = useStore();
+export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => void }) {
+  const { trip, setTrip, spots, plan, moveInPlan, setDay, stays, setLegMode, settings, setStatus } = useStore();
   const transport = trip.transport ?? DEFAULT_TRANSPORT;
-  const setTransport = (t: Partial<typeof transport>) => setTrip({ transport: { ...transport, ...t } });
   const [open, setOpen] = useState<string | null>(null);
-  const [tab, setTab] = useState<'days' | 'stay'>('days');
+  const [tab, setTab] = useState<'days' | 'map' | 'stay'>('days');
+  const [mapDay, setMapDay] = useState(-1);
+  const aps = useMemo(() => tripAirports(trip, spots.filter((s) => s.status === 'must' || s.status === 'maybe')), [trip, spots]);
+  const cap = useMemo(() => capacity(spots, trip), [spots, trip]);
+  const unsorted = spots.filter((s) => s.status === 'unsorted').length;
   const infos = useMemo(() => dayInfos(trip), [trip]);
   const byId = useMemo(() => new Map(spots.map((s) => [s.id, s])), [spots]);
 
@@ -58,10 +68,11 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
   const stale = plan && plan.key !== planKey(trip);
 
   function build() {
-    const ds = buildPlan(spots, trip);
-    setPlan({ days: ds, builtAt: Date.now(), key: planKey(trip) });
-    const n = ds.flat().length;
-    toast(`排好了：${trip.days} 天共 ${n} 個景點`);
+    // 天數還沒決定：照建議的天數排
+    if (trip.daysTbd) setTrip({ days: cap.suggest, daysTbd: false });
+    const n = buildItinerary();
+    setTab('days');
+    toast(`排好了：${useStore.getState().trip.days} 天共 ${n} 個景點`);
   }
 
   function reorder(i: number) {
@@ -100,125 +111,66 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
       alerts.push({ text: `第 ${i}、${i + 1} 天連續偏累，${i + 2 <= trip.days ? `第 ${i + 2} 天` : '之後'}排輕鬆一點` });
   }
   const mustLeft = pool.filter((s) => s.status === 'must').length;
+  const f = trip.flight;
+  const arrivalText = f?.land ? `${f.land} 降落${aps.arr.name}，入境、放行李後開始玩` : null;
+  const departureText = f?.takeoff ? `${aps.dep.name} ${f.takeoff} 起飛` : null;
   if (plan && mustLeft) alerts.push({ text: `還有 ${mustLeft} 個必去景點沒排進去` });
 
   return (
     <section className="view itinerary">
-      <details className={`panel trip-bar${plan ? '' : ' no-plan'}`} open={!plan || undefined}>
-        <summary>
-          <span className="tb-sum">
-            <b>{infos[0]?.date ? `${dateLabel(infos[0].date)}出發` : '日期未定'}，{trip.days} 天</b>
-            <small>
-              {PACE[trip.pace].label}節奏，{trip.arriveTime} 抵達，{trip.leaveTime} 回程
-            </small>
-          </span>
-          <span className="tb-edit">
-            調整
-            <ChevronDown aria-hidden />
-          </span>
-        </summary>
-        <div className="tb-grid">
-          <label>
-            出發日期
-            <input type="date" value={trip.startDate} onChange={(e) => setTrip({ startDate: e.target.value })} />
-          </label>
-          <div className="field">
-            <span>天數</span>
-            <div className="stepper">
-              <button aria-label="少一天" disabled={trip.days <= 1} onClick={() => setTrip({ days: trip.days - 1 })}>
-                <Minus />
-              </button>
-              <b>{trip.days}</b>
-              <button
-                aria-label="多一天"
-                disabled={trip.days >= 21}
-                onClick={() => setTrip({ days: trip.days + 1 })}
-              >
-                <Plus />
-              </button>
-            </div>
-          </div>
-          <label>
-            第一天幾點開始玩
-            <input type="time" value={trip.arriveTime} onChange={(e) => setTrip({ arriveTime: e.target.value || '14:00' })} />
-          </label>
-          <label>
-            最後一天幾點結束
-            <input type="time" value={trip.leaveTime} onChange={(e) => setTrip({ leaveTime: e.target.value || '12:00' })} />
-          </label>
-        </div>
-        <div className="field">
-          <span>節奏</span>
-          <div className="seg pace" role="radiogroup" aria-label="節奏">
-            {(Object.keys(PACE) as Pace[]).map((p) => (
-              <button key={p} role="radio" aria-checked={trip.pace === p} onClick={() => setTrip({ pace: p })}>
-                {PACE[p].label}
-                <small>
-                  {PACE[p].start}–{PACE[p].end}
-                </small>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="field">
-          <span>交通方式</span>
-          <div className="seg pace" role="radiogroup" aria-label="交通方式偏好">
-            {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => (
-              <button key={p} role="radio" aria-checked={transport.priority === p} onClick={() => setTransport({ priority: p })}>
-                {PRIORITY_LABEL[p]}
-                <small>{p === 'save' ? '多搭電車、多走路' : p === 'balance' ? '看情況搭計程車' : '能搭車就搭車'}</small>
-              </button>
-            ))}
-          </div>
-          <div className="tp-row">
-            <label className="check">
-              <input type="checkbox" checked={transport.taxi} onChange={(e) => setTransport({ taxi: e.target.checked })} />
-              <span>可以搭計程車</span>
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={transport.car} onChange={(e) => setTransport({ car: e.target.checked })} />
-              <span>可以租車自駕（台灣駕照要帶日文譯本）</span>
-            </label>
-            <div className="tp-people">
-              <span>幾個人</span>
-              <div className="stepper">
-                <button aria-label="少一人" disabled={transport.people <= 1} onClick={() => setTransport({ people: transport.people - 1 })}>
-                  <Minus />
-                </button>
-                <b>{transport.people}</b>
-                <button aria-label="多一人" disabled={transport.people >= 8} onClick={() => setTransport({ people: transport.people + 1 })}>
-                  <Plus />
-                </button>
-              </div>
-            </div>
-          </div>
-          <p className="hint">每段路會比較走路、電車、計程車{transport.car ? '、自駕' : ''}的時間和費用，自動選最划算的；計程車和租車費用由同行的人分攤。點每段交通可以自己換。</p>
-        </div>
-        <p className="hint">第一天：落地、入境、到飯店放行李大約要 2~3 小時。最後一天：在機場要提早 2 小時，加上到機場的交通時間。</p>
-        {!plan ? (
-          <button className="primary wide" disabled={!candidates} onClick={build}>
-            <Wand2 aria-hidden />
-            自動排行程
+      <button className="trip-bar" onClick={() => openTrip()}>
+        <span className="tb-sum">
+          <b>
+            {infos[0]?.date ? `${dateLabel(infos[0].date)}出發` : '日期未定'}，{trip.daysTbd ? '天數未定' : `${trip.days} 天`}
+          </b>
+          <small>
+            {PACE[trip.pace].label}節奏，{transport.people} 人，
+            {hasFlight(trip) ? `${aps.arr.name}${aps.dep.code !== aps.arr.code ? `進、${aps.dep.name}出` : '進出'}` : `第一天 ${trip.arriveTime} 開始、最後一天 ${trip.leaveTime} 結束`}
+          </small>
+        </span>
+        <span className="tb-edit">
+          <Settings2 aria-hidden />
+          調整
+        </span>
+      </button>
+
+      {!candidates ? (
+        <div className="terminal">
+          <h2>還沒有要去的景點</h2>
+          <p>先加入旅遊文章，把想去的景點標成必去或可去，這裡就會幫你排成每天的行程。</p>
+          <button className="primary" onClick={() => go('collect')}>
+            去收集景點
           </button>
-        ) : (
-          !stale && (
-            <button className="rebuild-in" disabled={!candidates} onClick={build}>
-              <Wand2 aria-hidden />
-              重新自動排行程（會覆蓋手動調整）
+        </div>
+      ) : !plan ? (
+        <div className="plan-start">
+          <CapacityMeter />
+          {unsorted > 0 && (
+            <button className="next-bar" onClick={() => go('collect')}>
+              <span>
+                還有 <b>{unsorted}</b> 個景點沒分類，分完再排會比較完整
+              </span>
+              <span className="go">
+                去分類
+                <ChevronRight aria-hidden />
+              </span>
             </button>
-          )
-        )}
-        {!candidates && <p className="hint">先到「分類」把景點標成必去或可去。</p>}
-      </details>
-      {stale && (
+          )}
+          <button className="primary big wide" onClick={build}>
+            <Wand2 aria-hidden />
+            {trip.daysTbd ? `排 ${cap.suggest} 天的行程` : '自動排行程'}
+          </button>
+          <p className="hint">會把必去全部排進去，時間夠再補可去；同一區的排在同一天，並依節奏控制每天的疲勞度。排好後都可以自己調整。</p>
+        </div>
+      ) : stale ? (
         <div className="rebuild">
           <p className="warn-text">旅行設定改過了，重新排才會套用（手動調整的順序會被覆蓋）。</p>
-          <button className="primary" disabled={!candidates} onClick={build}>
+          <button className="primary" onClick={build}>
             <Wand2 aria-hidden />
-            重新自動排行程
+            重新排行程
           </button>
         </div>
-      )}
+      ) : null}
 
       {plan && (
         <div className="modes plan-tabs" role="tablist">
@@ -226,13 +178,40 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
             <CalendarDays aria-hidden />
             每日行程
           </button>
+          <button role="tab" aria-selected={tab === 'map'} onClick={() => setTab('map')}>
+            <MapIcon aria-hidden />
+            地圖
+          </button>
           <button role="tab" aria-selected={tab === 'stay'} onClick={() => setTab('stay')}>
             <BedDouble aria-hidden />
             住宿
           </button>
         </div>
       )}
-      {plan && tab === 'stay' && <Lodging days={days} infos={infos} />}
+      {plan && tab === 'stay' && <Lodging days={days} infos={infos} airports={aps} />}
+      {plan && tab === 'map' && (
+        <div className="mapview plan-map">
+          <div className="chips scroll" role="group" aria-label="顯示哪一天">
+            <button className="chip" aria-pressed={mapDay === -1} onClick={() => setMapDay(-1)}>
+              全部
+            </button>
+            {infos.map((_, d) => (
+              <button key={d} className="chip" aria-pressed={mapDay === -1 || mapDay === d} onClick={() => setMapDay(d)}>
+                <i className="dot" style={{ background: dayColor(d) }} />第 {d + 1} 天
+              </button>
+            ))}
+          </div>
+          <MapView
+            spots={spots}
+            onStatus={setStatus}
+            days={infos.map((_, d) => (mapDay === -1 || mapDay === d ? days[d].map((x) => x.id) : null))}
+            stays={segments(stays.slice(0, Math.max(0, trip.days - 1)))
+              .filter((g) => g.stay && (mapDay === -1 || (mapDay >= g.from && mapDay <= g.to + 1)))
+              .map((g) => ({ stay: g.stay!, label: g.from === g.to ? `第 ${g.from + 1} 晚` : `第 ${g.from + 1}～${g.to + 1} 晚` }))}
+            fitKey={`day${mapDay}`}
+          />
+        </div>
+      )}
 
       {plan && tab === 'days' && (
         <>
@@ -279,7 +258,13 @@ export function Itinerary({ toast, showDayOnMap }: { toast: (t: string, k?: 'ok'
               onMove={(id, to, idx) => moveInPlan(id, to, idx)}
               onReorder={() => reorder(i)}
               onLighten={() => lighten(i)}
-              onMap={() => showDayOnMap(i)}
+              onMap={() => {
+                setMapDay(i);
+                setTab('map');
+                scrollTo({ top: 0 });
+              }}
+              arrival={i === 0 ? arrivalText : null}
+              departure={i === trip.days - 1 ? departureText : null}
             />
           ))}
 
@@ -338,6 +323,9 @@ function Day(props: {
   onReorder: () => void;
   onLighten: () => void;
   onMap: () => void;
+  /** 有機票時：第一天幾點降落、最後一天幾點起飛 */
+  arrival: string | null;
+  departure: string | null;
 }) {
   const { info, spots, r, total, pace, open, setOpen, onMove, from, to } = props;
   const i = info.index;
@@ -398,6 +386,14 @@ function Day(props: {
         </p>
       ) : (
         <ol className="timeline">
+          {props.arrival && (
+            <li className="tl-start">
+              <span>
+                <PlaneLanding aria-hidden />
+                {props.arrival}
+              </span>
+            </li>
+          )}
           {from && (
             <li className="tl-start">
               <span>
@@ -482,7 +478,7 @@ function Day(props: {
               {r.overtime > 0
                 ? `比預定的 ${fmt(info.end)} 晚了 ${dur(r.overtime)}`
                 : last
-                  ? '結束，前往機場'
+                  ? `結束，前往機場${props.departure ? `（${props.departure}）` : ''}`
                   : to
                     ? `結束，回${to.name}住宿（${legText(spots[spots.length - 1], to)}）`
                     : `結束，回住宿（預定 ${fmt(info.end)} 前）`}
@@ -490,7 +486,7 @@ function Day(props: {
           </li>
           {!r.overtime && info.end - r.finish >= 120 && (
             <li className="tl-free">
-              還有約 {dur(Math.floor((info.end - r.finish) / 30) * 30)} 空檔，可以到<a href="#list">清單</a>找附近景點，或留著慢慢逛街
+              還有約 {dur(Math.floor((info.end - r.finish) / 30) * 30)} 空檔，可以到<a href="#spots">景點</a>找附近的地方，或留著慢慢逛街
             </li>
           )}
         </ol>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Download, Eye, EyeOff, FileUp, Trash2 } from 'lucide-react';
+import { Download, Eye, EyeOff, FileUp, Settings2, Trash2 } from 'lucide-react';
+import { openTrip } from '../ui';
 import { useStore } from '../store';
 import { MODELS } from '../ai';
 import { twd } from '../cost';
@@ -12,7 +13,7 @@ const MODEL_SHORT: Record<string, string> = {
 };
 
 export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => void }) {
-  const { settings, setSettings, trip, setTrip, importAll, reset, usage, clearUsage } = useStore();
+  const { settings, setSettings, importAll, reset, usage, clearUsage } = useStore();
   const [show, setShow] = useState(false);
   const [confirm, setConfirm] = useState<'reset' | 'usage' | null>(null);
   const rate = settings.usdTwd;
@@ -130,13 +131,11 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
 
       <div className="panel">
         <h2>旅行</h2>
-        <div className="grid">
-          <label>
-            旅行名稱
-            <input value={trip.name} onChange={(e) => setTrip({ name: e.target.value })} />
-          </label>
-        </div>
-        <p className="hint">出發日期、天數、節奏、交通方式在「行程」頁調整。</p>
+        <p className="hint">名稱、日期、天數、機票、節奏和交通方式，都在「旅行設定」裡。</p>
+        <button className="small" onClick={() => openTrip()}>
+          <Settings2 aria-hidden />
+          打開旅行設定
+        </button>
         <label className="inline">
           匯率 1 日圓 =
           <input type="number" min={0.01} step={0.01} inputMode="decimal" value={settings.jpyTwd ?? 0.21} onChange={(e) => setSettings({ jpyTwd: Number(e.target.value) || 0.21 })} />
@@ -215,6 +214,7 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
                   reset();
                   setConfirm(null);
                   toast('已清除所有文章和景點');
+                  openTrip('setup');
                 }}
               >
                 確定清除
