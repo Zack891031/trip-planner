@@ -426,7 +426,8 @@ legend { font-size: 14px; color: var(--sub); padding: 0 4px; }
 @media (max-width: 420px) { .tabs a { font-size: 11px; } }
 
 /* 住宿 */
-.plan-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.plan-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.plan-tabs button { padding-inline: 4px; gap: 4px; }
 .plan-tabs button svg { width: 18px; height: 18px; }
 .lodging .ap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--ink); font-size: 15px; }
 .lodging .ap span { display: inline-flex; align-items: center; gap: 6px; }
@@ -750,3 +751,55 @@ dialog.driver .sheet-in { gap: 18px; padding: 24px; }
 .route-steps li.ride b { font-size: 15px; }
 .route-steps li.ride [lang='ja'] { font-size: 17px; font-weight: 600; }
 .route-steps small { color: var(--sub); font-size: 13px; }
+
+/* 預算 */
+:root {
+  --b1: light-dark(#257de0, #338ced);
+  --b2: light-dark(#f47230, #e76624);
+  --b3: light-dark(#00b894, #00a888);
+  --b4: light-dark(#f2a600, #d28e05);
+  --b5: light-dark(#ee7fac, #e24d8b);
+  --b6: light-dark(#008a17, #0aac23);
+}
+.b1 { background: var(--b1); } .b2 { background: var(--b2); } .b3 { background: var(--b3); }
+.b4 { background: var(--b4); } .b5 { background: var(--b5); } .b6 { background: var(--b6); }
+.budget { display: grid; gap: 12px; }
+.budget-hero { background: var(--plate); border: 1px solid var(--rule); border-radius: 14px; padding: 16px; display: grid; gap: 4px; }
+.budget-hero .label { margin: 0; color: var(--sub); font-size: 14px; }
+.budget-hero .big-num { margin: 0; font: 700 34px/1.15 var(--num); letter-spacing: -0.01em; }
+.budget-hero .sub { margin: 0; color: var(--sub); font-size: 14px; }
+.budget-hero .sub b { color: var(--ink); }
+.budget-hero .hint { margin: 2px 0 0; }
+.seg-bar { display: flex; gap: 2px; height: 8px; margin-top: 10px; }
+.seg-bar .seg { border-radius: 99px; min-width: 4px; }
+.budget-list { background: var(--plate); border: 1px solid var(--rule); border-radius: 14px; overflow: hidden; }
+.budget-cat + .budget-cat { border-top: 1px solid var(--rule); }
+.budget-cat > summary { display: grid; grid-template-columns: 10px 20px 1fr auto 40px; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; list-style: none; min-height: 52px; }
+.budget-cat > summary::-webkit-details-marker { display: none; }
+.budget-cat > summary svg { width: 20px; height: 20px; color: var(--sub); }
+.budget-cat[open] > summary { background: var(--wash); }
+.swatch { width: 10px; height: 10px; border-radius: 3px; }
+.bc-name { font-weight: 600; }
+.bc-amt { font: 600 16px var(--num); text-align: end; display: grid; line-height: 1.25; }
+.bc-amt small { font: 400 12px var(--num); color: var(--sub); }
+.bc-share { font-size: 13px; color: var(--sub); text-align: end; }
+.bc-body { padding: 4px 14px 14px; display: grid; gap: 10px; }
+.bc-body .chips .chip { display: inline-grid; justify-items: start; line-height: 1.3; padding: 6px 12px; border-radius: 12px; text-align: start; }
+.bc-body .chips .chip small { font-size: 12px; color: var(--sub); font-weight: 400; }
+.bc-lines { list-style: none; margin: 0; padding: 0; }
+.bc-lines li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--rule); }
+.bc-lines li:last-child { border-bottom: 0; }
+.bc-lines li > span:first-child { display: grid; gap: 1px; min-width: 0; }
+.bc-lines small { color: var(--sub); font-size: 13px; }
+.bc-lines small.pass { color: var(--ink); }
+.bc-lines .num { font: 600 15px var(--num); white-space: nowrap; display: grid; justify-items: end; }
+.bc-lines .num small { font-weight: 400; font-size: 12px; }
+.bc-lines .tag { font-style: normal; font-size: 12px; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--wash); color: var(--ink); }
+.bc-lines button.num { min-height: 36px; padding: 0 6px; }
+.ticket-in { display: flex !important; align-items: center; gap: 4px; }
+.amount { display: grid; gap: 4px; font-size: 14px; color: var(--sub); }
+.amount-box { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--rule); border-radius: 10px; padding: 0 10px; background: var(--plate); color: var(--ink); }
+.amount-box input { border: 0; outline: 0; background: none; width: 7.5em; min-height: 40px; padding: 0; font: 600 16px var(--num); color: var(--ink); }
+.amount-box:focus-within { outline: 2px solid var(--sora); outline-offset: 1px; }
+.ticket-in .amount-box input { width: 5em; }
+.budget-foot { margin: 0 4px; }

@@ -6,6 +6,7 @@ import {
   CarFront,
   BedDouble,
   CalendarDays,
+  Wallet,
   Plane,
   PlaneLanding,
   ChevronRight,
@@ -43,6 +44,7 @@ import { gmNavigate } from '../maps';
 import { Highlights, Tips, mentionCount } from '../components/SpotInfo';
 import { Photo } from '../components/Photo';
 import { Lodging } from './Lodging';
+import { Budget } from './Budget';
 import { LegRow } from '../components/LegRow';
 import { CAR_DAY_YEN, DEFAULT_TRANSPORT, legKey, yen, type Mode } from '../plan/transport';
 import type { Stay } from '../plan/hubs';
@@ -56,7 +58,7 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
   const nearbyBusy = useUI((x) => x.nearbyBusy);
   const transport = trip.transport ?? DEFAULT_TRANSPORT;
   const [open, setOpen] = useState<string | null>(null);
-  const [tab, setTab] = useState<'days' | 'map' | 'stay'>('days');
+  const [tab, setTab] = useState<'days' | 'map' | 'stay' | 'budget'>('days');
   const [mapDay, setMapDay] = useState(-1);
   const aps = useMemo(() => tripAirports(trip, spots.filter((s) => s.status === 'must' || s.status === 'maybe')), [trip, spots]);
   const cap = useMemo(() => capacity(spots, trip), [spots, trip]);
@@ -216,9 +218,14 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
             <BedDouble aria-hidden />
             住宿
           </button>
+          <button role="tab" aria-selected={tab === 'budget'} onClick={() => setTab('budget')}>
+            <Wallet aria-hidden />
+            預算
+          </button>
         </div>
       )}
       {plan && tab === 'stay' && <Lodging days={days} infos={infos} airports={aps} />}
+      {plan && tab === 'budget' && <Budget days={days} infos={infos} airports={aps} onStay={() => setTab('stay')} />}
       {plan && tab === 'map' && (
         <div className="mapview plan-map">
           <div className="chips scroll" role="group" aria-label="顯示哪一天">

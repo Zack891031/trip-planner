@@ -278,14 +278,22 @@ export interface RailRoute {
   steps: RailStep[];
 }
 
+/** 一段路每家業者各收多少（日圓，每人）；bus = 公車 */
+export interface FarePart {
+  op: number;
+  cat: number;
+  yen: number;
+  bus?: boolean;
+}
+
 /** 每個業者分開收費：同一家連續搭算一次，JR 含新幹線（加特急費） */
-function fare(steps: RailStep[]) {
-  let sum = 0;
+export function fareParts(steps: RailStep[]): FarePart[] {
+  const parts: FarePart[] = [];
   let i = 0;
   while (i < steps.length) {
     const s = steps[i];
     if (s.t === 'bus') {
-      sum += 230;
+      parts.push({ op: -1, cat: -1, yen: 230, bus: true });
       i++;
       continue;
     }
@@ -295,8 +303,7 @@ function fare(steps: RailStep[]) {
     }
     let km = 0;
     let shinkansen = 0;
-    const op = s.op;
-    const cat = s.cat;
+    const { op, cat } = s;
     while (i < steps.length && (steps[i].t === 'walk' || (steps[i] as { op?: number }).op === op)) {
       const x = steps[i];
       if (x.t === 'ride') {
@@ -307,15 +314,24 @@ function fare(steps: RailStep[]) {
       // 業者之間走路轉乘要另外買票
       if (x.t === 'walk') break;
     }
-    if (op === 0) sum += (km <= 50 ? 150 + 10 * km : 650 + 17 * (km - 50)) + (shinkansen ? 1500 + 9 * shinkansen : 0);
-    else if (cat === 3) sum += Math.min(390, 170 + 22 * km);
-    else if (cat === 4) sum += Math.min(600, 200 + 18 * km);
-    else if (cat === 5) sum += 230;
-    else if (cat === 6) sum += 500;
-    else sum += 150 + 7 * km;
+    const yen =
+      op === 0
+        ? (km <= 50 ? 150 + 10 * km : 650 + 17 * (km - 50)) + (shinkansen ? 1500 + 9 * shinkansen : 0)
+        : cat === 3
+          ? Math.min(390, 170 + 22 * km)
+          : cat === 4
+            ? Math.min(600, 200 + 18 * km)
+            : cat === 5
+              ? 230
+              : cat === 6
+                ? 500
+                : 150 + 7 * km;
+    parts.push({ op, cat, yen: Math.round(yen / 10) * 10 });
   }
-  return Math.round(sum / 10) * 10;
+  return parts;
 }
+
+const fare = (steps: RailStep[]) => fareParts(steps).reduce((s, p) => s + p.yen, 0);
 
 /** 把最短路徑整理成「走到 A 站 → 搭 X 線到 B 站 → 轉 Y 線 → …」 */
 function stepsTo(tree: Tree, endHub: number, egress: Access): RailStep[] | null {

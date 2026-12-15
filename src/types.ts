@@ -28,6 +28,8 @@ export interface Spot {
   tips?: string[];
   /** 門票或大約花費 */
   ticket?: string | null;
+  /** 預算用：使用者自己填的門票（日圓，每人）；沒填就從 ticket 文字裡找 */
+  ticketYen?: number | null;
   stayMinutes: number;
   reservation: string | null;
   closedDays: string | null;
@@ -105,6 +107,21 @@ export interface Trip {
   airport?: string;
   /** 交通方式偏好；舊資料沒有 */
   transport?: Transport;
+  /** 預算估算的偏好 */
+  budget?: BudgetPrefs;
+}
+
+/** 住宿等級：平價（商務旅館）、舒適（一般飯店）、高級 */
+export type HotelLevel = 'budget' | 'mid' | 'high';
+/** 吃的預算：省錢、一般、享受 */
+export type FoodLevel = 'save' | 'mid' | 'rich';
+export interface BudgetPrefs {
+  hotel: HotelLevel;
+  food: FoodLevel;
+  /** 機票（台幣，每人來回含稅） */
+  flightTwd?: number | null;
+  /** 購物、其他（台幣，每人） */
+  shoppingTwd?: number | null;
 }
 
 /** 行程：每天依序排列的景點 id */
