@@ -13,6 +13,10 @@ EnvironmentFile=/etc/trip-planner.env
 Environment=DATA_DIR=/var/lib/trip-planner
 Environment=HOST=127.0.0.1
 Environment=PORT=8787
+# 用 Cloudflare Tunnel（沒有 Nginx）：網頁也由這個程式提供，IP 從 Cloudflare 的 header 拿
+Environment=WEB_DIR=/var/www/trip-planner
+Environment=IP_HEADER=cf-connecting-ip
+# 用 Nginx 的話，把上面兩行刪掉（網頁交給 Nginx，IP 用 Nginx 設的 X-Real-IP）
 # node 的位置用 `which node` 查，不一樣就改這裡
 ExecStart=/usr/bin/node /opt/trip-planner/server/proxy.mjs
 Restart=on-failure

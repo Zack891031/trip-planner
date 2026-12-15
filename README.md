@@ -53,7 +53,7 @@
 金鑰放在伺服器上，朋友各自輸入一組密碼就能用 AI，每人有每月額度。伺服器只負責轉送 AI 請求（`server/proxy.mjs`，不用安裝套件，記憶體約 50 MB），排行程、算路線都在手機上算。
 App 打開時會自動偵測同一個網站有沒有 `api/health`：有就改成輸入密碼，沒有（例如 GitHub Pages）就照舊用自己的金鑰。
 
-步驟見 [deploy/HETZNER.md](deploy/HETZNER.md)（Nginx 設定、systemd 服務、新增朋友、更新）。
+步驟見 [deploy/HETZNER.md](deploy/HETZNER.md)（Cloudflare Tunnel 或 Nginx、systemd 服務、新增朋友、更新）。
 
 ## 開發
 

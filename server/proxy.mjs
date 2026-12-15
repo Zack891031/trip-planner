@@ -13,10 +13,13 @@
 //   ALLOWED_MODELS     預設 claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5
 //   RATE_PER_MIN       每人每分鐘最多幾次，預設 12
 //   UPSTREAM           預設 https://api.anthropic.com（測試用）
+//   WEB_DIR            有設的話順便提供網頁檔案（用 Cloudflare Tunnel、沒有 Nginx 時）
+//   IP_HEADER          從哪個 header 拿朋友的真實 IP：Cloudflare Tunnel 用 cf-connecting-ip，
+//                      Nginx 用 x-real-ip（預設）。用來擋一直猜密碼的人。
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { createReadStream, mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { extname, join, resolve, sep } from 'node:path';
 
 const KEY = process.env.ANTHROPIC_API_KEY;
 const PORT = Number(process.env.PORT || 8787);
@@ -25,9 +28,12 @@ const DATA_DIR = process.env.DATA_DIR || new URL('./data', import.meta.url).path
 const UPSTREAM = (process.env.UPSTREAM || 'https://api.anthropic.com').replace(/\/$/, '');
 const ALLOWED_MODELS = new Set((process.env.ALLOWED_MODELS || 'claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5').split(',').map((s) => s.trim()));
 const RATE_PER_MIN = Number(process.env.RATE_PER_MIN || 12);
+const WEB_DIR = process.env.WEB_DIR ? resolve(process.env.WEB_DIR) : null;
+const IP_HEADER = (process.env.IP_HEADER || 'x-real-ip').toLowerCase();
 /** 一次請求最大多少（截圖轉成 base64 會變大） */
 const MAX_BODY = 30 * 1024 * 1024;
 const MAX_TOKENS = 16000;
+const KEEPALIVE_MS = Number(process.env.KEEPALIVE_MS || 15_000);
 /** App 會用到的 beta 功能 */
 const ALLOWED_BETAS = new Set(['server-side-fallback-2026-07-01']);
 
@@ -115,7 +121,7 @@ function fail(res, status, message) {
 }
 
 function auth(req, res) {
-  const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
+  const ip = req.headers[IP_HEADER] || req.socket.remoteAddress;
   if (blocked(ip)) return fail(res, 429, '密碼錯太多次，15 分鐘後再試'), null;
   const pw = String(req.headers['x-trip-password'] || '');
   const user = pw && loadUsers().byHash.get(hashPassword(pw));
@@ -151,11 +157,92 @@ function checkBody(b) {
   return null;
 }
 
+// ── 網頁檔案（WEB_DIR）────────────────────────
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+};
+function serveStatic(req, res, pathname) {
+  let rel;
+  try {
+    rel = decodeURIComponent(pathname);
+  } catch {
+    return fail(res, 400, '網址不對');
+  }
+  if (rel.endsWith('/')) rel += 'index.html';
+  const file = resolve(WEB_DIR, '.' + rel);
+  if (!file.startsWith(WEB_DIR + sep)) return fail(res, 404, '找不到');
+  let st;
+  try {
+    st = statSync(file);
+  } catch {
+    st = null;
+  }
+  if (!st?.isFile()) return fail(res, 404, '找不到');
+  const etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+  const headers = {
+    'content-type': MIME[extname(file)] || 'application/octet-stream',
+    // 檔名有雜湊值的放心快取；其他每次確認（沒變只回 304），更新後朋友才不會卡在舊版
+    'cache-control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    etag,
+    'x-content-type-options': 'nosniff',
+  };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
+  res.writeHead(200, { ...headers, 'content-length': st.size });
+  if (req.method === 'HEAD') return res.end();
+  createReadStream(file).pipe(res);
+}
+
+/**
+ * 轉送給 Claude。先回 200 並每 15 秒送一個空白：Cloudflare 100 秒沒收到回應就會斷線，
+ * 而讀長文章常常超過 100 秒。真正的狀態碼放在 JSON 的 trip_status（App 會還原）。
+ */
+async function forward(res, url, headers, body) {
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
+  res.on('error', () => {}); // 朋友中途關掉頁面
+  const ping = () => !res.destroyed && res.write(' ');
+  ping();
+  const keep = setInterval(ping, KEEPALIVE_MS);
+  let status = 502;
+  let text;
+  try {
+    const up = await fetch(`${UPSTREAM}/v1/messages${url.search}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(280_000) });
+    status = up.status;
+    text = await up.text();
+  } catch (e) {
+    console.error(new Date().toISOString(), e);
+    text = JSON.stringify({ type: 'error', error: { type: 'trip_proxy', message: e.name === 'TimeoutError' ? 'Claude 回應太久，請再試一次' : '轉送失敗，請稍後再試' } });
+  } finally {
+    clearInterval(keep);
+  }
+  let j = null;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    j = { type: 'error', error: { type: 'api_error', message: `Claude 回應格式不對（${status}）` } };
+    if (status === 200) status = 502;
+  }
+  if (status !== 200) j.trip_status = status;
+  if (!res.destroyed) res.end(JSON.stringify(j));
+  return j;
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   // Nginx 會把 /api/ 轉過來，這裡兩種路徑都接受
   const path = url.pathname.replace(/^\/api/, '');
   try {
+    if (WEB_DIR && !url.pathname.startsWith('/api/') && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(req, res, url.pathname);
     if (req.method === 'GET' && path === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ ok: true, mode: 'proxy' }));
@@ -190,19 +277,12 @@ const server = createServer(async (req, res) => {
         'anthropic-version': String(req.headers['anthropic-version'] || '2023-06-01'),
         ...(betas.length ? { 'anthropic-beta': betas.join(',') } : {}),
       };
-      const up = await fetch(`${UPSTREAM}/v1/messages${url.search}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(280_000) });
-      const text = await up.text();
-      try {
-        const j = JSON.parse(text);
-        if (j.usage) {
-          const usd = costOf(j.usage, j.model ?? body.model);
-          addUsage(user.name, usd, { at: new Date().toISOString(), model: j.model ?? body.model, usd: Math.round(usd * 10000) / 10000 });
-        }
-      } catch {
-        // 不是 JSON（例如上游錯誤頁）就不記用量
+      const j = await forward(res, url, headers, body);
+      if (j.usage) {
+        const usd = costOf(j.usage, j.model ?? body.model);
+        addUsage(user.name, usd, { at: new Date().toISOString(), model: j.model ?? body.model, usd: Math.round(usd * 10000) / 10000 });
       }
-      res.writeHead(up.status, { 'content-type': up.headers.get('content-type') || 'application/json', 'request-id': up.headers.get('request-id') || '' });
-      return res.end(text);
+      return;
     }
     fail(res, 404, '找不到');
   } catch (e) {

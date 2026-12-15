@@ -56,10 +56,34 @@ const NearbyOut = z.object({
   ),
 });
 
+/**
+ * 伺服器在等 Claude 回覆時會先回 200、送空白保持連線（Cloudflare 100 秒沒回應就會斷），
+ * 真正的狀態碼放在最後 JSON 的 trip_status 裡，這裡還原回去，SDK 才能照常處理錯誤。
+ */
+async function proxyFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const r = await fetch(input, init);
+  if (r.status !== 200) return r;
+  const text = await r.text();
+  let status = 200;
+  try {
+    const j = JSON.parse(text);
+    if (typeof j?.trip_status === 'number') status = j.trip_status;
+  } catch {
+    // 不是 JSON 就原樣交給 SDK
+  }
+  return new Response(text, { status, headers: r.headers });
+}
+
 function client(apiKey: Auth) {
   // 架在自己伺服器上：送到伺服器，由伺服器加上金鑰（瀏覽器裡沒有金鑰）
   if (typeof apiKey === 'object')
-    return new Anthropic({ apiKey: 'on-server', baseURL: apiKey.base, defaultHeaders: { 'x-trip-password': apiKey.password }, dangerouslyAllowBrowser: true });
+    return new Anthropic({
+      apiKey: 'on-server',
+      baseURL: apiKey.base,
+      defaultHeaders: { 'x-trip-password': apiKey.password },
+      fetch: proxyFetch,
+      dangerouslyAllowBrowser: true,
+    });
   if (!apiKey) throw new Error('請先到「設定」輸入 Claude API 金鑰');
   // 個人自用：金鑰只存在你自己的瀏覽器，直接從瀏覽器呼叫 API
   return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
