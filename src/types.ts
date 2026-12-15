@@ -154,6 +154,8 @@ export interface PlanChange {
 
 export interface Settings {
   apiKey: string;
+  /** 架在自己伺服器上時，朋友給的密碼（金鑰在伺服器） */
+  serverPassword?: string;
   model: string;
   /** 用 Jina Reader 讀取網址（會把文章網址送到 r.jina.ai） */
   useJina: boolean;

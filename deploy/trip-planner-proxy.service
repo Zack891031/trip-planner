@@ -1,0 +1,44 @@
+# 旅行規劃 App 的 AI 轉送程式（server/proxy.mjs）
+# 放到 /etc/systemd/system/trip-planner-proxy.service，步驟見 deploy/HETZNER.md
+[Unit]
+Description=Trip planner Claude proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tripplanner
+Group=tripplanner
+# 金鑰放這裡：一行 ANTHROPIC_API_KEY=sk-ant-...（權限 600，只有 root 讀得到）
+EnvironmentFile=/etc/trip-planner.env
+Environment=DATA_DIR=/var/lib/trip-planner
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+# node 的位置用 `which node` 查，不一樣就改這裡
+ExecStart=/usr/bin/node /opt/trip-planner/server/proxy.mjs
+Restart=on-failure
+RestartSec=5
+
+# 資料（使用者、用量）在 /var/lib/trip-planner
+StateDirectory=trip-planner
+StateDirectoryMode=0700
+
+# 不讓它吃掉其他系統的資源（平常只用 40~60 MB 記憶體、幾乎不用 CPU）
+MemoryMax=160M
+CPUQuota=25%
+TasksMax=32
+
+# 安全：只能寫自己的資料夾、不能提權
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Eye, EyeOff, FileUp, Settings2, Trash2 } from 'lucide-react';
-import { openTrip } from '../ui';
+import { openTrip, useUI } from '../ui';
+import { checkPassword } from '../server';
 import { useStore } from '../store';
 import { MODELS } from '../ai';
 import { twd } from '../cost';
@@ -15,6 +16,13 @@ const MODEL_SHORT: Record<string, string> = {
 export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => void }) {
   const { settings, setSettings, importAll, reset, usage, clearUsage } = useStore();
   const [show, setShow] = useState(false);
+  const server = useUI((x) => x.server);
+  const me = useUI((x) => x.me);
+  // 打開設定時更新這個月的用量
+  useEffect(() => {
+    const pw = useStore.getState().settings.serverPassword;
+    if (server && pw) checkPassword(pw).catch(() => useUI.setState({ me: null }));
+  }, [server]);
   const [confirm, setConfirm] = useState<'reset' | 'usage' | null>(null);
   const rate = settings.usdTwd;
 
@@ -155,30 +163,62 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
       </div>
 
       <div className="panel">
-        <h2>Claude API</h2>
-        <p className="hint">
-          到{' '}
-          <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">
-            Claude Console
-          </a>{' '}
-          建立金鑰。金鑰只存在這台裝置的瀏覽器裡。
-        </p>
-        <div className="grid">
-          <label>
-            API 金鑰
-            <span className="row nowrap">
-              <input
-                type={show ? 'text' : 'password'}
-                autoComplete="off"
-                placeholder="sk-ant-..."
-                value={settings.apiKey}
-                onChange={(e) => setSettings({ apiKey: e.target.value.trim() })}
-              />
-              <button type="button" className="icon" aria-label={show ? '隱藏金鑰' : '顯示金鑰'} onClick={() => setShow(!show)}>
-                {show ? <EyeOff /> : <Eye />}
+        <h2>{server ? 'AI' : 'Claude API'}</h2>
+        {server ? (
+          <div className="server-ai">
+            <p className="hint">這個網站的 AI 由伺服器提供，費用由架設的人負擔，每個人每月有額度。</p>
+            {me && settings.serverPassword ? (
+              <p>
+                <b>{me.name}</b>，{me.month.replace('-', ' 年 ')} 月用了 US${me.usedUsd.toFixed(2)}
+                {me.limitUsd != null && `（上限 US$${me.limitUsd}）`}
+              </p>
+            ) : (
+              <p className="warn-text">{settings.serverPassword ? '密碼不對或伺服器連不上，請重新輸入。' : '還沒輸入密碼。'}</p>
+            )}
+            <div className="row">
+              <button className="small" onClick={() => useUI.setState({ keyOpen: true, keyPending: null })}>
+                {settings.serverPassword ? '換密碼' : '輸入密碼'}
               </button>
-            </span>
-          </label>
+              {settings.serverPassword && (
+                <button
+                  className="small"
+                  onClick={() => {
+                    setSettings({ serverPassword: '' });
+                    useUI.setState({ me: null });
+                  }}
+                >
+                  登出
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="hint">
+            到{' '}
+            <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">
+              Claude Console
+            </a>{' '}
+            建立金鑰。金鑰只存在這台裝置的瀏覽器裡。
+          </p>
+        )}
+        <div className="grid">
+          {!server && (
+            <label>
+              API 金鑰
+              <span className="row nowrap">
+                <input
+                  type={show ? 'text' : 'password'}
+                  autoComplete="off"
+                  placeholder="sk-ant-..."
+                  value={settings.apiKey}
+                  onChange={(e) => setSettings({ apiKey: e.target.value.trim() })}
+                />
+                <button type="button" className="icon" aria-label={show ? '隱藏金鑰' : '顯示金鑰'} onClick={() => setShow(!show)}>
+                  {show ? <EyeOff /> : <Eye />}
+                </button>
+              </span>
+            </label>
+          )}
           <label>
             模型
             <select value={settings.model} onChange={(e) => setSettings({ model: e.target.value })}>

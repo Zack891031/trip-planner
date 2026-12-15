@@ -4,6 +4,7 @@ import type { BetaContentBlockParam, BetaMessageParam, BetaToolUnion } from '@an
 import { z } from 'zod';
 import { CATEGORIES, type Spot } from './types';
 import { usdOf, type Usage } from './cost';
+import type { Auth } from './server';
 
 /** 每次 API 回應都回報用量（失敗的請求也照樣計費） */
 export type OnUsage = (u: { model: string; input: number; output: number; usd: number }) => void;
@@ -55,7 +56,10 @@ const NearbyOut = z.object({
   ),
 });
 
-function client(apiKey: string) {
+function client(apiKey: Auth) {
+  // 架在自己伺服器上：送到伺服器，由伺服器加上金鑰（瀏覽器裡沒有金鑰）
+  if (typeof apiKey === 'object')
+    return new Anthropic({ apiKey: 'on-server', baseURL: apiKey.base, defaultHeaders: { 'x-trip-password': apiKey.password }, dangerouslyAllowBrowser: true });
   if (!apiKey) throw new Error('請先到「設定」輸入 Claude API 金鑰');
   // 個人自用：金鑰只存在你自己的瀏覽器，直接從瀏覽器呼叫 API
   return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
@@ -83,7 +87,7 @@ function extractText(content: { type: string }[]) {
 }
 
 async function runParsed<T>(
-  apiKey: string,
+  apiKey: Auth,
   model: string,
   system: string,
   userContent: string | BetaContentBlockParam[],
@@ -132,7 +136,7 @@ export type ExtractedSpot = Omit<Spot, 'id' | 'createdAt' | 'status' | 'geo'>;
 export const UNREADABLE = '無法讀取';
 
 export async function extractSpots(opts: {
-  apiKey: string;
+  apiKey: Auth;
   model: string;
   articleId: string;
   /** 文章文字（貼上或由讀取服務取得） */
@@ -179,7 +183,7 @@ export async function extractSpots(opts: {
 }
 
 export async function suggestNearby(opts: {
-  apiKey: string;
+  apiKey: Auth;
   model: string;
   must: Pick<Spot, 'nameZh' | 'nameJa' | 'city' | 'area'>[];
   known: Pick<Spot, 'nameZh' | 'nameJa'>[];
@@ -207,6 +211,9 @@ export async function suggestNearby(opts: {
 }
 
 export function describeError(e: unknown): string {
+  // 伺服器（server/proxy.mjs）自己的錯誤：密碼不對、額度用完、太頻繁
+  const proxied = e instanceof Anthropic.APIError ? (e.error as { error?: { type?: string; message?: string } } | undefined)?.error : undefined;
+  if (proxied?.type === 'trip_proxy' && proxied.message) return proxied.message;
   if (e instanceof Anthropic.AuthenticationError) return 'API 金鑰無效，請到「設定」檢查';
   if (e instanceof Anthropic.PermissionDeniedError) return '這把金鑰沒有使用此模型的權限';
   if (e instanceof Anthropic.RateLimitError) return '請求太頻繁或額度不足，稍後再試';

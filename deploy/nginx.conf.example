@@ -1,0 +1,69 @@
+# 旅行規劃 App：Nginx 設定範例（做法 B：金鑰在伺服器，朋友輸密碼）
+#
+# 放到 /etc/nginx/sites-available/trip-planner，把 trip.example.com 換成你的網域，然後：
+#   sudo ln -s /etc/nginx/sites-available/trip-planner /etc/nginx/sites-enabled/
+#   sudo nginx -t && sudo systemctl reload nginx
+#   sudo certbot --nginx -d trip.example.com      # 申請 HTTPS 憑證（PWA 一定要 HTTPS）
+#
+# 不想開子網域、要掛在現有網站底下（例如 https://你的網域/trip/）的話，
+# 看最下面「掛在子路徑」那段，貼進你原本的 server { } 裡就好。
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name trip.example.com;
+
+    root /var/www/trip-planner;
+    index index.html;
+
+    # App 本體：靜態檔案。每次都跟伺服器確認有沒有新版（沒變只回 304，很省），
+    # 不然更新後朋友的手機會一直卡在舊版
+    location / {
+        add_header Cache-Control "no-cache";
+    }
+    # 檔名有雜湊值的可以放心快取
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # AI 轉送程式（server/proxy.mjs）
+    location /api/ {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_http_version 1.1;
+        # 用來擋「密碼一直猜錯」的 IP，一定要設（不然大家都會被當成 127.0.0.1）
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Host $host;
+        proxy_read_timeout 300s;      # 讀長文章、讀網址可能要一兩分鐘
+        proxy_send_timeout 300s;
+        client_max_body_size 30m;     # 傳截圖
+        add_header Cache-Control "no-store" always;
+    }
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml application/manifest+json;
+}
+
+# ── 掛在子路徑（例如 https://你的網域/trip/）────────────────
+# 貼到原本的 server { } 裡面。App 用相對路徑，放哪個路徑都可以。
+#
+#    location = /trip { return 301 /trip/; }
+#    location /trip/ {
+#        alias /var/www/trip-planner/;
+#        add_header Cache-Control "no-cache";
+#    }
+#    location /trip/assets/ {
+#        alias /var/www/trip-planner/assets/;
+#        add_header Cache-Control "public, max-age=31536000, immutable";
+#    }
+#    location /trip/api/ {
+#        proxy_pass http://127.0.0.1:8787/api/;
+#        proxy_http_version 1.1;
+#        proxy_set_header X-Real-IP $remote_addr;
+#        proxy_set_header Host $host;
+#        proxy_read_timeout 300s;
+#        proxy_send_timeout 300s;
+#        client_max_body_size 30m;
+#        add_header Cache-Control "no-store" always;
+#    }
+#
+# 如果網站前面有 Cloudflare 代理（橘色雲朵），把上面的 $remote_addr 換成 $http_cf_connecting_ip。

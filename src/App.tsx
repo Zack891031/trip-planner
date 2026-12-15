@@ -11,6 +11,7 @@ import { Itinerary } from './views/Itinerary';
 import { Today } from './views/Today';
 import { tripDayIndex } from './plan/today';
 import { loadRail } from './plan/rail';
+import { detectServer } from './server';
 import { TripSheet } from './components/TripSheet';
 import { KeySheet } from './components/KeySheet';
 import { STATUS_LABEL, type Status } from './types';
@@ -64,6 +65,7 @@ export default function App() {
   useUI((s) => s.rail);
   useEffect(() => {
     loadRail().then((ok) => ok && useUI.setState((s) => ({ rail: s.rail + 1 })));
+    detectServer();
   }, []);
 
   // 第一次打開：先建立這趟旅行

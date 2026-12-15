@@ -27,6 +27,10 @@ interface UI {
   todayDay: number | null;
   /** 鐵路網載入後加一，讓畫面重新計算交通時間 */
   rail: number;
+  /** 這個網站有轉送伺服器（金鑰在伺服器，輸入密碼就能用 AI） */
+  server: boolean;
+  /** 伺服器上的身分和這個月的用量 */
+  me: { name: string; usedUsd: number; limitUsd: number | null; month: string } | null;
 }
 
 export const useUI = create<UI>()(() => ({
@@ -38,6 +42,8 @@ export const useUI = create<UI>()(() => ({
   nearbyBusy: false,
   todayDay: null,
   rail: 0,
+  server: false,
+  me: null,
 }));
 
 let timer = 0;
@@ -50,7 +56,8 @@ export const closeToast = () => useUI.setState({ toast: null });
 
 /** 有金鑰就直接做；沒有就先跳出輸入金鑰的視窗，存好後接著做 */
 export function withKey(then: () => void) {
-  if (useStore.getState().settings.apiKey) return then();
+  const s = useStore.getState().settings;
+  if (useUI.getState().server ? s.serverPassword : s.apiKey) return then();
   useUI.setState({ keyOpen: true, keyPending: then });
 }
 

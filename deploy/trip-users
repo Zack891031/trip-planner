@@ -1,0 +1,10 @@
+#!/bin/sh
+# 管理朋友的密碼（裝到 /usr/local/bin/trip-users 之後）：
+#   sudo trip-users add 小明            新增，每月上限 5 美元，會印出密碼
+#   sudo trip-users add 小明 --limit 10 上限 10 美元（none = 不限）
+#   sudo trip-users list                這個月大家用了多少
+#   sudo trip-users limit 小明 10       改上限
+#   sudo trip-users reset 小明          換新密碼（舊的馬上失效）
+#   sudo trip-users remove 小明         刪除
+# 改完不用重開轉送程式。
+exec sudo -u tripplanner DATA_DIR=/var/lib/trip-planner node /opt/trip-planner/server/users.mjs "$@"

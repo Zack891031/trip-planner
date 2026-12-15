@@ -3,6 +3,7 @@ import { currentRoute, go, toast, useUI, withKey } from './ui';
 import { UNREADABLE, describeError, extractSpots, suggestNearby } from './ai';
 import { ReadError, needsScreenshot, prepareScreenshots, readViaJina } from './reader';
 import { twd } from './cost';
+import { currentAuth } from './server';
 import type { Article, Spot } from './types';
 
 /**
@@ -47,7 +48,7 @@ function fail(id: string, msg: string) {
   toast(msg, 'err');
 }
 
-const common = () => ({ apiKey: S().settings.apiKey, model: S().settings.model, existing: S().spots });
+const common = () => ({ apiKey: currentAuth(), model: S().settings.model, existing: S().spots });
 
 /** 網址 → 先用 Jina Reader 讀，讀不到再請 Claude 自己讀，都失敗就建議截圖。回傳 false 代表要改傳截圖 */
 export function importLink(url: string, articleId?: string): boolean {
@@ -150,7 +151,7 @@ export function findNearby(opts: { around?: Spot[]; label?: string; done?: (adde
     let usd = 0;
     try {
       const out = await suggestNearby({
-        apiKey: S().settings.apiKey,
+        apiKey: currentAuth(),
         model: S().settings.model,
         must,
         known: S().spots,

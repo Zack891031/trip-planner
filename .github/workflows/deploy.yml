@@ -21,6 +21,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # 給自己架站用：伺服器直接下載這包，不用在伺服器上建置（deploy/update.sh）
+      - run: tar czf /tmp/site.tgz -C dist . && mv /tmp/site.tgz dist/site.tgz
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
