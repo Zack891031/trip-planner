@@ -10,6 +10,7 @@ import { Settings } from './views/Settings';
 import { Itinerary } from './views/Itinerary';
 import { Today } from './views/Today';
 import { tripDayIndex } from './plan/today';
+import { loadRail } from './plan/rail';
 import { TripSheet } from './components/TripSheet';
 import { KeySheet } from './components/KeySheet';
 import { STATUS_LABEL, type Status } from './types';
@@ -59,6 +60,11 @@ export default function App() {
   const { spots, trip, usage, settings, plan } = useStore();
   const planChanges = useStore((s) => s.plan?.changes?.length ?? 0);
   const { toast: toastMsg, keyOpen, tripSheet } = useUI();
+  // 鐵路網在背景載入；載入後整個畫面重算一次交通時間（rail 變了，App 和底下的畫面都會重新算）
+  useUI((s) => s.rail);
+  useEffect(() => {
+    loadRail().then((ok) => ok && useUI.setState((s) => ({ rail: s.rail + 1 })));
+  }, []);
 
   // 第一次打開：先建立這趟旅行
   useEffect(() => {

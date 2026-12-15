@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import type { Spot } from '../types';
 import type { Stay } from '../plan/hubs';
 import { advise, nightCost, segments, type Airports, type Suggestion } from '../plan/lodging';
-import { openTrip } from '../ui';
+import { openTrip, useUI } from '../ui';
 import { dateLabel, dur, type DayInfo } from '../plan/time';
 
 const iso = (d: Date) => d.toLocaleDateString('sv');
@@ -24,7 +24,8 @@ const same = (a: (Stay | null)[], b: Stay[]) => a.length === b.length && b.every
 
 export function Lodging({ days, infos, airports }: { days: Spot[][]; infos: DayInfo[]; airports: Airports & { auto: boolean } }) {
   const { stays, setStays, setStayNight } = useStore();
-  const advice = useMemo(() => advise(days, airports), [days, airports]);
+  const rail = useUI((s) => s.rail);
+  const advice = useMemo(() => advise(days, airports), [days, airports, rail]);
   const nights = days.length - 1;
 
   if (nights < 1) return <p className="empty">一天來回，不用住宿。</p>;

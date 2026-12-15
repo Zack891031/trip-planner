@@ -27,7 +27,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png}'],
+        // rail.json：內建的鐵路網，離線也能算交通時間
+        globPatterns: ['**/*.{js,css,html,svg,png,json}'],
         runtimeCaching: [
           {
             // 離線時也能看已瀏覽過的地圖

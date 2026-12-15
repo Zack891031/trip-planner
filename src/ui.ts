@@ -25,6 +25,8 @@ interface UI {
   nearbyBusy: boolean;
   /** 「今天」預覽哪一天；null = 依今天的日期 */
   todayDay: number | null;
+  /** 鐵路網載入後加一，讓畫面重新計算交通時間 */
+  rail: number;
 }
 
 export const useUI = create<UI>()(() => ({
@@ -35,6 +37,7 @@ export const useUI = create<UI>()(() => ({
   job: null,
   nearbyBusy: false,
   todayDay: null,
+  rail: 0,
 }));
 
 let timer = 0;

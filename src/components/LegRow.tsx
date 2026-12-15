@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { CarFront, CarTaxiFront, ChevronDown, Footprints, TrainFront } from 'lucide-react';
+import { Bus, CarFront, CarTaxiFront, ChevronDown, Footprints, TrainFront } from 'lucide-react';
 import { gmLeg } from '../maps';
 import { dur } from '../plan/time';
 import { MODE_LABEL, yen, type Leg, type LegOption, type Mode } from '../plan/transport';
+import type { RailStep, RideStep } from '../plan/rail';
 import type { Spot } from '../types';
 
 export const MODE_ICON: Record<Mode, typeof TrainFront> = { walk: Footprints, transit: TrainFront, taxi: CarTaxiFront, car: CarFront };
@@ -18,6 +19,70 @@ export function fareText(o: LegOption) {
 
 /** 時間軸上的簡短版本：「¥700–800」「¥200」 */
 export const shortFare = (o: LegOption) => (o.mode === 'taxi' ? `${yen(o.yen)}–${o.yenHigh!.toLocaleString('en-US')}` : yen(o.yen));
+
+/** 一行的路線摘要：「京阪本線 祇園四条→出町柳，再搭公車」 */
+export function routeText(steps: RailStep[] | undefined): string {
+  if (!steps) return '';
+  const rides = steps.filter((s): s is RideStep => s.t === 'ride');
+  if (!rides.length) return steps.some((s) => s.t === 'bus') ? '直達公車' : '';
+  const parts = rides.map((r, i) => `${i ? '轉' : ''}${r.line} ${r.from}→${r.to}`);
+  if (steps[0].t === 'bus') parts.unshift(`公車到${rides[0].from}`);
+  if (steps[steps.length - 1].t === 'bus') parts.push('再搭公車');
+  return parts.join('，');
+}
+
+const mins = (m: number) => dur(Math.max(1, Math.round(m)));
+
+/** 一步一步的搭車方式（旅途中用）：走到哪一站、搭哪條線坐幾站、在哪轉車 */
+export function RouteSteps({ steps }: { steps: RailStep[] }) {
+  const rides = steps.filter((s): s is RideStep => s.t === 'ride');
+  if (!rides.length)
+    return (
+      <ol className="route-steps">
+        <li>
+          <Bus aria-hidden />
+          <span>搭直達公車，約 {mins(steps[0]?.minutes ?? 0)}（站牌和班次看導航）</span>
+        </li>
+      </ol>
+    );
+  return (
+    <ol className="route-steps">
+      {steps.map((s, i) => {
+        if (s.t === 'ride')
+          return (
+            <li key={i} className="ride">
+              <TrainFront aria-hidden />
+              <span>
+                <b>{s.line}</b>
+                <span lang="ja">
+                  {s.from} → {s.to}
+                </span>
+                <small>
+                  坐 {s.stops} 站，約 {mins(s.minutes - s.wait)}
+                </small>
+              </span>
+            </li>
+          );
+        if (s.minutes < 1) return null;
+        const Icon = s.t === 'bus' ? Bus : Footprints;
+        const how = s.t === 'bus' ? '搭公車約 ' : '走路 ';
+        const next = steps.slice(i + 1).find((x): x is RideStep => x.t === 'ride');
+        const text =
+          i === 0 && next
+            ? `${how}${mins(s.minutes)}到「${next.from}」站`
+            : !next
+              ? `下車後${how}${mins(s.minutes)}`
+              : `${how}${mins(s.minutes)}轉到「${next.from}」站`;
+        return (
+          <li key={i}>
+            <Icon aria-hidden />
+            <span>{text}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 /** 兩站之間的交通：顯示目前的方式，點開可以換成走路、電車、計程車、自駕 */
 export function LegRow({ leg, from, to, onPick }: { leg: Leg; from: Spot; to: Spot; onPick: (m: Mode | null) => void }) {
@@ -39,6 +104,7 @@ export function LegRow({ leg, from, to, onPick }: { leg: Leg; from: Spot; to: Sp
           路線
         </a>
       </div>
+      {leg.mode === 'transit' && leg.steps && <p className="leg-route">{routeText(leg.steps)}</p>}
       {open && (
         <div className="leg-pick" role="radiogroup" aria-label={`${from.nameZh}到${to.nameZh}怎麼去`}>
           {leg.options.map((o) => {

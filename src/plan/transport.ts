@@ -1,4 +1,5 @@
 import { distanceKm } from '../geo';
+import { railReady, railRoute, type RailStep } from './rail';
 
 export type Mode = 'walk' | 'transit' | 'taxi' | 'car';
 export const MODE_LABEL: Record<Mode, string> = { walk: '走路', transit: '電車・巴士', taxi: '計程車', car: '自駕' };
@@ -31,6 +32,8 @@ export interface LegOption {
   yenHigh?: number;
   /** 這段要走的公里數（搭車也要走到車站、停車場） */
   walkKm: number;
+  /** 搭電車：走到哪一站、搭哪條線、在哪轉車 */
+  steps?: RailStep[];
 }
 
 export interface Leg extends LegOption {
@@ -49,8 +52,29 @@ export function transitMinutes(km: number) {
   return round(15 + ride * 1.05 + (km > 3 ? 5 : 0), 5);
 }
 
+/** 直達公車：走到站牌、等車約 12 分，市區時速約 15 公里（12 公里以上就不考慮） */
+const busMinutes = (km: number) => (km <= 12 ? 12 + ((km * 1.3) / 15) * 60 : Infinity);
+
 /**
- * 用直線距離估算各種交通方式（還沒接路線 API）：
+ * 搭大眾運輸：鐵路網載入後用實際路線（搭哪條線、在哪轉車），比直達公車慢就改搭公車；
+ * 鐵路網還沒載入、或附近沒有車站，就用直線距離估算。
+ */
+export function transitOption(a: { lat: number; lng: number }, b: { lat: number; lng: number }): LegOption {
+  const d = distanceKm(a, b);
+  if (railReady()) {
+    const rail = railRoute(a, b);
+    const bus = busMinutes(d);
+    if (rail && rail.minutes <= bus) return { mode: 'transit', minutes: rail.minutes, yen: rail.yen, walkKm: rail.walkKm, steps: rail.steps };
+    if (Number.isFinite(bus)) {
+      const minutes = Math.round(bus);
+      return { mode: 'transit', minutes, yen: 230, walkKm: 0.4, steps: [{ t: 'bus', minutes, km: d }] };
+    }
+  }
+  return { mode: 'transit', minutes: transitMinutes(d), yen: d <= 3 ? 200 : round(170 + d * 14, 10), walkKm: 0.8 };
+}
+
+/**
+ * 估算各種交通方式（電車見 transitOption；其他用直線距離）：
  * - 走路：實際路線約直線的 1.35 倍，時速 4.5 公里
  * - 電車・巴士：走到車站、等車約 15 分；市區（含轉乘、巴士）平均時速約 20 公里，跨城市約 80 公里
  * - 計程車：叫車 5 分；市區時速約 18 公里，郊區 25，長距離走高速約 45
@@ -63,7 +87,7 @@ export function legOptions(a: { lat: number; lng: number }, b: { lat: number; ln
   const out: LegOption[] = [];
   if (d <= 3) out.push({ mode: 'walk', minutes: Math.max(3, Math.round(((d * 1.35) / 4.5) * 60)), yen: 0, walkKm: d * 1.35 });
   if (d > 0.6) {
-    out.push({ mode: 'transit', minutes: transitMinutes(d), yen: d <= 3 ? 200 : round(170 + d * 14, 10), walkKm: 0.8 });
+    out.push(transitOption(a, b));
   }
   if (d > 0.6 && d <= 60) {
     const speed = road <= 5 ? 18 : road <= 20 ? 25 : 45;

@@ -149,6 +149,9 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
             <small className="hint">從維基百科找照片，會把景點名稱送到 wikipedia.org。餐廳、小店通常找不到。</small>
           </span>
         </label>
+        <p className="hint">
+          電車時間用 App 內建的全日本鐵路網估算（車站資料來自「駅データ.jp」2018 年版，新幹線另外補上），包含走到車站、等車和轉乘，但沒有時刻表；實際班次請用「導航」看 Google 地圖。2018 年以後才開通的車站可能沒有。
+        </p>
       </div>
 
       <div className="panel">

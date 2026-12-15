@@ -5,11 +5,11 @@ import { go, useUI } from '../ui';
 import type { Spot } from '../types';
 import { PACE, dateLabel, dayInfos, dur, fmt, legBetween } from '../plan/time';
 import { minuteOfDay, todayState, tripDayIndex, visitKey, type Visit } from '../plan/today';
-import { MODE_LABEL } from '../plan/transport';
+import { MODE_LABEL, transitOption } from '../plan/transport';
 import { tripAirports } from '../plan/flight';
 import { dayColor } from '../plan/colors';
 import { gmNavigate, gmNavigateTo } from '../maps';
-import { GM_MODE, MODE_ICON, shortFare } from '../components/LegRow';
+import { GM_MODE, MODE_ICON, RouteSteps, shortFare } from '../components/LegRow';
 import { Highlights, Tips } from '../components/SpotInfo';
 import { Photo } from '../components/Photo';
 
@@ -315,6 +315,8 @@ function NextCard({
   const mode = leg?.mode ?? (basic?.mode === 'walk' ? 'walk' : 'transit');
   const Icon = MODE_ICON[mode];
   const leaveBy = leg ? item.arrive - leg.minutes : basic ? item.arrive - basic.minutes : null;
+  // 搭電車的話，列出走到哪站、搭哪條線、在哪轉車
+  const steps = mode !== 'transit' ? undefined : leg ? leg.steps : basic && startStay ? transitOption(startStay, s).steps : undefined;
   return (
     <article className="now-card">
       <Photo s={s} className="now-photo" />
@@ -345,6 +347,7 @@ function NextCard({
               : `${MODE_LABEL[mode]} ${dur(leg!.minutes)}${leg!.mode !== 'walk' ? `，${shortFare(leg!)}` : ''}`}
           </span>
         </div>
+        {steps && <RouteSteps steps={steps} />}
         <div className="now-actions">
           <a className="btn primary big" href={gmNavigate(s, GM_MODE[mode])} target="_blank" rel="noopener">
             <Navigation aria-hidden />

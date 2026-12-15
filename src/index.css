@@ -738,3 +738,15 @@ button.trip-bar { width: 100%; justify-content: space-between; text-align: start
 dialog.driver .sheet-in { gap: 18px; padding: 24px; }
 .driver-ja { font-family: var(--ja); font-size: clamp(40px, 12vw, 72px); font-weight: 700; line-height: 1.15; }
 .driver-sub { font-family: var(--ja); font-size: 26px; }
+
+/* 搭車路線（鐵路網） */
+.leg-route { margin: -2px 0 0; padding-left: 22px; font-size: 12.5px; color: var(--sub); line-height: 1.5; }
+.route-steps { list-style: none; margin: 0; padding: 4px 0 0 4px; display: grid; gap: 0; }
+.route-steps li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; padding: 6px 0; position: relative; font-size: 15px; }
+.route-steps li + li::before { content: ''; position: absolute; left: 10px; top: -6px; height: 12px; border-left: 2px dotted var(--rule); }
+.route-steps svg { width: 20px; height: 20px; color: var(--sub); margin-top: 1px; }
+.route-steps li.ride svg { color: var(--day, var(--sora)); }
+.route-steps li.ride > span { display: grid; gap: 1px; }
+.route-steps li.ride b { font-size: 15px; }
+.route-steps li.ride [lang='ja'] { font-size: 17px; font-weight: 600; }
+.route-steps small { color: var(--sub); font-size: 13px; }

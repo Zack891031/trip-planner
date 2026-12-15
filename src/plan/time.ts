@@ -1,6 +1,6 @@
 import type { Pace, Spot, Trip } from '../types';
 import { distanceKm } from '../geo';
-import { transitMinutes } from './transport';
+import { transitOption } from './transport';
 
 /** 時間都用「當天第幾分鐘」表示，例如 9:30 = 570 */
 export const hm = (s: string) => {
@@ -57,7 +57,7 @@ export interface BasicLeg {
 
 /**
  * 用直線距離估算交通時間（還沒接 Google 路線 API）。
- * 1 公里內用走的；更遠搭電車（時間算法見 transport.ts 的 transitMinutes）。
+ * 1 公里內用走的；更遠搭電車（見 transport.ts 的 transitOption：有鐵路網就照實際路線算）。
  */
 export function legBetween(a: Pick<Spot, 'lat' | 'lng'>, b: Pick<Spot, 'lat' | 'lng'>): BasicLeg {
   const d = distanceKm(a, b);
@@ -65,7 +65,8 @@ export function legBetween(a: Pick<Spot, 'lat' | 'lng'>, b: Pick<Spot, 'lat' | '
     const km = d * 1.35;
     return { mode: 'walk', minutes: Math.max(3, Math.round((km / 4.5) * 60)), walkKm: km };
   }
-  return { mode: 'transit', minutes: transitMinutes(d), walkKm: 0.8 };
+  const t = transitOption(a, b);
+  return { mode: 'transit', minutes: t.minutes, walkKm: t.walkKm };
 }
 
 /** 景點內大約要走多少公里 */
