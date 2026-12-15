@@ -3,7 +3,7 @@ import { currentRoute, go, toast, useUI, withKey } from './ui';
 import { UNREADABLE, describeError, extractSpots, suggestNearby } from './ai';
 import { ReadError, needsScreenshot, prepareScreenshots, readViaJina } from './reader';
 import { twd } from './cost';
-import type { Article } from './types';
+import type { Article, Spot } from './types';
 
 /**
  * 加入文章、找周邊推薦：放在畫面外面，換頁時不會中斷；
@@ -137,9 +137,12 @@ export function retryArticle(a: Article) {
   else if (a.url) importLink(a.url, a.id);
 }
 
-/** 必去景點附近值得順路去的地方，加進來變成新的卡片 */
-export function findNearby() {
-  const must = S().spots.filter((s) => s.status === 'must');
+/**
+ * 附近值得順路去的地方，加進來變成新的卡片。
+ * 預設找全部必去景點附近；around = 只找這些景點附近（例如行程某一天的空檔）。
+ */
+export function findNearby(opts: { around?: Spot[]; label?: string; done?: (added: number) => string } = {}) {
+  const must = opts.around ?? S().spots.filter((s) => s.status === 'must');
   if (!must.length) return toast('先把至少一個景點標成「必去」', 'err');
   withKey(async () => {
     if (useUI.getState().nearbyBusy) return;
@@ -151,15 +154,16 @@ export function findNearby() {
         model: S().settings.model,
         must,
         known: S().spots,
-        perSpot: must.length > 8 ? 2 : 3,
+        perSpot: opts.around ? 2 : must.length > 8 ? 2 : 3,
         onUsage: (u) => {
           usd += u.usd;
-          S().addUsage({ ...u, kind: 'nearby', label: `周邊推薦（${must.length} 個必去）` });
+          S().addUsage({ ...u, kind: 'nearby', label: `周邊推薦（${opts.label ?? `${must.length} 個必去`}）` });
         },
       });
       const r = S().mergeSpots(out);
       const cost = twd(usd, S().settings.usdTwd);
-      if (!r.added) toast(`附近沒有找到新的推薦，花費 ${cost}`);
+      if (opts.done) toast(`${opts.done(r.added)}，花費 ${cost}`);
+      else if (!r.added) toast(`附近沒有找到新的推薦，花費 ${cost}`);
       else toast(`找到 ${r.added} 個順路的景點，花費 ${cost}`, 'ok', sortAction());
     } catch (e) {
       toast(describeError(e), 'err');

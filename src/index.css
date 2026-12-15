@@ -639,3 +639,27 @@ button.trip-bar { width: 100%; justify-content: space-between; text-align: start
 .plan-start { display: grid; gap: 12px; }
 .plan-map { display: grid; gap: 10px; }
 .collect { max-width: 620px; margin: 0 auto; width: 100%; }
+
+/* ===== 第二階段：行程自動更新 ===== */
+.changes { background: light-dark(#eef7f1, #13261b); border: 1px solid light-dark(#bfe1cb, #24533a); border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; font-size: 15px; }
+.changes header { display: flex; align-items: center; gap: 8px; }
+.changes header svg { width: 18px; height: 18px; color: #2f9e5a; }
+.changes header .link { margin-left: auto; font-weight: 700; }
+.changes ul { margin: 0; padding-left: 26px; display: grid; gap: 2px; }
+.changes a { color: inherit; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; font-weight: 400; }
+.changes small { color: var(--sub); font-size: 13px; padding-left: 26px; }
+.dot-badge { width: 10px; height: 10px; padding: 0; left: 58%; top: 6px; }
+@media (min-width: 900px) { .dot-badge { display: inline-block; } }
+.pin-ic { width: 15px !important; height: 15px !important; color: var(--sub); margin-left: 6px; vertical-align: -2px; }
+.tl-tools button[aria-pressed='true'] { border-color: var(--kon); color: var(--rail); }
+.tl-free { display: grid; gap: 8px; color: var(--ink); background: var(--plate); }
+.tl-free b { font-family: var(--num); }
+.tl-free > .link { justify-self: start; display: inline-flex; gap: 4px; align-items: center; font-weight: 700; }
+.gap-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.gap-list li { display: flex; align-items: center; gap: 10px; background: var(--wash); border-radius: 10px; padding: 6px 6px 6px 10px; }
+.gap-list .nm { flex: 1; display: grid; font-weight: 700; font-size: 15px; }
+.gap-list small { font-weight: 400; color: var(--sub); font-size: 13px; }
+.gap-list button { flex: none; }
+@media (max-width: 480px) { .tl-free { margin-left: 0; } }
+.rebuild-all .row { gap: 8px; }
+.rebuild-all > button { justify-self: start; }

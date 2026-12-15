@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, GalleryHorizontalEnd, MapPin, Pencil, Settings2 } from 'lucide-react';
 import { useStore } from './store';
 import { useGeoVerifier, useHashRoute, usePhotoFetcher } from './hooks';
+import { usePlanSync } from './planSync';
 import { closeToast, openTrip, toast, useUI, type Route } from './ui';
 import { Collect } from './views/Collect';
 import { Spots } from './views/Spots';
@@ -41,11 +42,13 @@ const TABS: [Route, string, typeof MapPin][] = [
 export default function App() {
   useGeoVerifier();
   usePhotoFetcher();
+  usePlanSync();
   const [spotsView] = useState(migrateHash);
   // 先讀分享參數（會把網址改成 #collect），再決定目前頁面
   const [shared] = useState<string | null>(readShared);
   const [route, go] = useHashRoute(ROUTES, 'collect');
   const { spots, trip, usage, settings } = useStore();
+  const planChanges = useStore((s) => s.plan?.changes?.length ?? 0);
   const { toast: toastMsg, keyOpen, tripSheet } = useUI();
 
   // 第一次打開：先建立這趟旅行
@@ -127,6 +130,7 @@ export default function App() {
               <Icon aria-hidden />
               <span>{label}</span>
               {r === 'collect' && unsorted > 0 && <i className="badge">{unsorted}</i>}
+              {r === 'plan' && planChanges > 0 && route !== 'plan' && <i className="badge dot-badge" aria-label="行程有自動更新" />}
             </a>
           ))}
         </nav>

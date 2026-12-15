@@ -115,6 +115,24 @@ export interface Plan {
   key: string;
   /** 使用者手動指定的交通方式，key 是「起點 id>終點 id」 */
   legModes?: Record<string, Mode>;
+  /** 固定在某一天的景點（id → 第幾天，從 0 算）：重新排也不會被移走 */
+  pins?: Record<string, number>;
+  /** 行程已經考慮過的景點和當時的分類；分類變了或新加的才需要重新安排 */
+  known?: Record<string, Status>;
+  /** 自動更新改了什麼，顯示在行程頁上方 */
+  changes?: PlanChange[];
+}
+
+export interface PlanChange {
+  text: string;
+  at: number;
+  /** 跟哪一天有關（點了可以跳過去） */
+  day?: number;
+  /** 跟哪個景點有關：同一個景點只留最新一筆 */
+  spot?: string;
+  /** 這筆是「排進去」：馬上又被拿掉（例如分類後按復原）就兩筆一起拿掉 */
+  added?: boolean;
+  removed?: boolean;
 }
 
 export interface Settings {

@@ -44,8 +44,11 @@ interface State {
   removeSpot: (id: string) => void;
   plan: Plan | null;
   setPlan: (p: Plan | null) => void;
-  /** 把景點移到第 day 天的第 index 個位置；day = -1 代表移出行程 */
-  moveInPlan: (id: string, day: number, index?: number) => void;
+  /** 把景點移到第 day 天的第 index 個位置；day = -1 代表移出行程。pin = 同時固定在那天 */
+  moveInPlan: (id: string, day: number, index?: number, pin?: boolean) => void;
+  /** 固定在第 day 天；null = 取消固定 */
+  pinSpot: (id: string, day: number | null) => void;
+  clearChanges: () => void;
   setDay: (day: number, ids: string[]) => void;
   /** 指定某段路的交通方式；null = 恢復自動 */
   setLegMode: (key: string, mode: Mode | null) => void;
@@ -79,14 +82,30 @@ export const useStore = create<State>()(
         set({ stays });
       },
       setPlan: (plan) => set({ plan }),
-      moveInPlan: (id, day, index) => {
+      moveInPlan: (id, day, index, pin) => {
         const plan = get().plan;
         if (!plan) return;
         const days = plan.days.map((d) => d.filter((x) => x !== id));
         // 天數加長後，新的日子還沒有陣列
         while (day >= 0 && days.length <= day) days.push([]);
         if (day >= 0) days[day].splice(index ?? days[day].length, 0, id);
-        set({ plan: { ...plan, days } });
+        const pins = { ...plan.pins };
+        if (day < 0) delete pins[id];
+        else if (pin) pins[id] = day;
+        else if (pins[id] !== undefined) pins[id] = day;
+        set({ plan: { ...plan, days, pins } });
+      },
+      pinSpot: (id, day) => {
+        const plan = get().plan;
+        if (!plan) return;
+        const pins = { ...plan.pins };
+        if (day === null) delete pins[id];
+        else pins[id] = day;
+        set({ plan: { ...plan, pins } });
+      },
+      clearChanges: () => {
+        const plan = get().plan;
+        if (plan?.changes?.length) set({ plan: { ...plan, changes: [] } });
       },
       setLegMode: (key, mode) => {
         const plan = get().plan;

@@ -95,7 +95,7 @@ function AllSorted() {
             {plan ? '看行程' : '排行程'}
           </button>
           {must > 0 && (
-            <button onClick={findNearby} disabled={nearbyBusy}>
+            <button onClick={() => findNearby()} disabled={nearbyBusy}>
               <Sparkles aria-hidden />
               {nearbyBusy ? '正在找順路的景點…' : nearbyDone ? '再找一次必去附近的景點' : '找必去景點附近順路的地方'}
             </button>

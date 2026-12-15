@@ -12,6 +12,10 @@ import {
   Info,
   Map as MapIcon,
   Navigation,
+  Pin,
+  PinOff,
+  Plus,
+  RefreshCw,
   Settings2,
   Shuffle,
   Sparkles,
@@ -21,9 +25,12 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store';
 import type { Pace, Spot } from '../types';
-import { planKey } from '../plan/assign';
+import { insertInto } from '../plan/assign';
+import { findNearby } from '../importer';
+import { distanceKm } from '../geo';
+import { STATUS_LABEL, type PlanChange } from '../types';
 import { buildItinerary } from '../actions';
-import { go, openTrip } from '../ui';
+import { go, openTrip, useUI } from '../ui';
 import { hasFlight, tripAirports } from '../plan/flight';
 import { capacity } from '../plan/capacity';
 import { segments } from '../plan/lodging';
@@ -44,7 +51,9 @@ import type { Stay } from '../plan/hubs';
 const ALERT: Record<Pace, Fatigue[]> = { relaxed: ['tiring', 'exhausting'], normal: ['exhausting'], packed: [] };
 
 export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => void }) {
-  const { trip, setTrip, spots, plan, moveInPlan, setDay, stays, setLegMode, settings, setStatus } = useStore();
+  const { trip, setTrip, spots, plan, moveInPlan, setDay, stays, setLegMode, settings, setStatus, pinSpot, clearChanges } = useStore();
+  const [confirmRebuild, setConfirmRebuild] = useState(false);
+  const nearbyBusy = useUI((x) => x.nearbyBusy);
   const transport = trip.transport ?? DEFAULT_TRANSPORT;
   const [open, setOpen] = useState<string | null>(null);
   const [tab, setTab] = useState<'days' | 'map' | 'stay'>('days');
@@ -65,7 +74,7 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
     .filter((s) => (s.status === 'must' || s.status === 'maybe') && !planned.has(s.id))
     .sort((a, b) => (a.status === b.status ? mentionCount(b) - mentionCount(a) : a.status === 'must' ? -1 : 1));
   const candidates = spots.filter((s) => s.status === 'must' || s.status === 'maybe').length;
-  const stale = plan && plan.key !== planKey(trip);
+  const pins = plan?.pins ?? {};
 
   function build() {
     // 天數還沒決定：照建議的天數排
@@ -95,6 +104,35 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
     if (!removed.length) return toast('這天都是必去景點，請手動把一些移到別天', 'err');
     setDay(i, orderDay(list, infos[i], trip).map((s) => s.id));
     toast(`已把 ${removed.map((s) => s.nameZh).join('、')} 移到「還沒排進去」`);
+  }
+
+  /** 這天結束得早：列出附近還沒排進去、時間塞得下的景點 */
+  function gapFor(i: number): { free: number; picks: GapPick[] } | null {
+    const r = results[i];
+    const d = days[i];
+    const free = infos[i].end - r.finish;
+    if (!d.length || r.overtime > 0 || free < 90) return null;
+    const mult = PACE[trip.pace].stay;
+    const picks = spots
+      .filter((x) => (x.status === 'unsorted' || x.status === 'maybe' || x.status === 'must') && !planned.has(x.id))
+      .map((x) => {
+        const near = d.reduce((a, b) => (distanceKm(b, x) < distanceKm(a, x) ? b : a));
+        return { spot: x, near, km: distanceKm(near, x), minutes: x.stayMinutes * mult };
+      })
+      .filter((p) => p.km <= 2.5 && p.minutes + legBetween(p.near, p.spot).minutes <= free + 15)
+      .sort((a, b) => mentionCount(b.spot) - mentionCount(a.spot) || a.km - b.km)
+      .slice(0, 3)
+      .map(({ spot, near, minutes }) => ({ spot, near, minutes }));
+    return { free, picks };
+  }
+
+  function addGap(x: Spot, i: number) {
+    if (!plan) return;
+    setDay(i, insertInto(plan.days[i] ?? [], x, i, spots, trip));
+    pinSpot(x.id, i);
+    // 還沒分類的，加進行程就當作可去
+    if (x.status === 'unsorted' || x.status === 'skip') setStatus(x.id, 'maybe');
+    toast(`${x.nameZh} 加進第 ${i + 1} 天`);
   }
 
   // 整趟的提醒
@@ -162,14 +200,6 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
           </button>
           <p className="hint">會把必去全部排進去，時間夠再補可去；同一區的排在同一天，並依節奏控制每天的疲勞度。排好後都可以自己調整。</p>
         </div>
-      ) : stale ? (
-        <div className="rebuild">
-          <p className="warn-text">旅行設定改過了，重新排才會套用（手動調整的順序會被覆蓋）。</p>
-          <button className="primary" onClick={build}>
-            <Wand2 aria-hidden />
-            重新排行程
-          </button>
-        </div>
       ) : null}
 
       {plan && (
@@ -229,6 +259,8 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
             ))}
           </div>
 
+          {!!plan.changes?.length && <Changes list={plan.changes} onClear={clearChanges} />}
+
           {alerts.length > 0 && (
             <ul className="alerts">
               {alerts.map((a, k) => (
@@ -255,7 +287,20 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
               to={i < trip.days - 1 ? (stays[i] ?? null) : null}
               open={open}
               setOpen={setOpen}
-              onMove={(id, to, idx) => moveInPlan(id, to, idx)}
+              onMove={(id, to, idx) => {
+                // 換到別天 = 你想要它在那天：一起固定，之後自動重排也不會移走
+                const other = to >= 0 && to !== i;
+                moveInPlan(id, to, idx, other);
+                if (other) toast(`已移到第 ${to + 1} 天，並固定在那天`);
+              }}
+              pins={pins}
+              onPin={(id, on) => pinSpot(id, on ? i : null)}
+              gap={gapFor(i)}
+              onAddGap={(x) => addGap(x, i)}
+              onAskNearby={() =>
+                findNearby({ around: days[i], label: `第 ${i + 1} 天附近`, done: (n) => (n ? `找到 ${n} 個，列在第 ${i + 1} 天的空檔推薦` : '附近沒有找到新的推薦') })
+              }
+              nearbyBusy={nearbyBusy}
               onReorder={() => reorder(i)}
               onLighten={() => lighten(i)}
               onMap={() => {
@@ -284,7 +329,7 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
                         {s.area}，{s.status === 'must' ? '必去' : '可去'}
                       </small>
                     </span>
-                    <select aria-label={`把 ${s.nameZh} 加到`} value="" onChange={(e) => moveInPlan(s.id, Number(e.target.value))}>
+                    <select aria-label={`把 ${s.nameZh} 加到`} value="" onChange={(e) => moveInPlan(s.id, Number(e.target.value), undefined, true)}>
                       <option value="" disabled>
                         加到…
                       </option>
@@ -299,10 +344,83 @@ export function Itinerary({ toast }: { toast: (t: string, k?: 'ok' | 'err') => v
               </ul>
             )}
           </div>
+
+          <div className="panel rebuild-all">
+            <h2>整趟重新排</h2>
+            <p className="hint">
+              加景點、改分類、改旅行設定時，行程都會自動更新。想要整趟重新分配時再用這個
+              {Object.keys(pins).length ? `：固定的 ${Object.keys(pins).length} 個景點不動，其他手動調整的順序會重排。` : '：手動調整的順序會重排。把景點固定在某天，重排時就不會被移走。'}
+            </p>
+            {confirmRebuild ? (
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setConfirmRebuild(false);
+                    build();
+                  }}
+                >
+                  <Wand2 aria-hidden />
+                  確定重新排
+                </button>
+                <button className="ghost" onClick={() => setConfirmRebuild(false)}>
+                  取消
+                </button>
+              </div>
+            ) : (
+              <button onClick={() => setConfirmRebuild(true)}>
+                <Wand2 aria-hidden />
+                整趟重新排
+              </button>
+            )}
+          </div>
         </>
       )}
     </section>
   );
+}
+
+/** 自動更新改了什麼：點了跳到那天 */
+function Changes({ list, onClear }: { list: PlanChange[]; onClear: () => void }) {
+  const shown = list.slice(0, 5);
+  return (
+    <section className="changes" aria-label="行程自動更新">
+      <header>
+        <RefreshCw aria-hidden />
+        <b>行程自動更新了</b>
+        <button className="link" onClick={onClear}>
+          知道了
+        </button>
+      </header>
+      <ul>
+        {shown.map((c, k) => (
+          <li key={k}>
+            {c.day !== undefined ? (
+              <a
+                href={`#day-${c.day + 1}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  document.getElementById(`day-${c.day! + 1}`)?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              >
+                {c.text}
+              </a>
+            ) : (
+              c.text
+            )}
+          </li>
+        ))}
+      </ul>
+      {list.length > shown.length && <small>還有 {list.length - shown.length} 項較早的變動</small>}
+    </section>
+  );
+}
+
+/** 空檔推薦：附近還沒排進去的景點（包含還沒分類的） */
+export interface GapPick {
+  spot: Spot;
+  near: Spot;
+  minutes: number;
 }
 
 function Day(props: {
@@ -326,6 +444,12 @@ function Day(props: {
   /** 有機票時：第一天幾點降落、最後一天幾點起飛 */
   arrival: string | null;
   departure: string | null;
+  pins: Record<string, number>;
+  onPin: (id: string, on: boolean) => void;
+  gap: { free: number; picks: GapPick[] } | null;
+  onAddGap: (s: Spot) => void;
+  onAskNearby: () => void;
+  nearbyBusy: boolean;
 }) {
   const { info, spots, r, total, pace, open, setOpen, onMove, from, to } = props;
   const i = info.index;
@@ -424,6 +548,7 @@ function Day(props: {
                     <span className="nm">
                       {s.nameZh}
                       {it.meal && <small className="meal-tag">{it.meal === 'lunch' ? '午餐' : '晚餐'}</small>}
+                      {props.pins[s.id] !== undefined && <Pin className="pin-ic" aria-label="已固定在這天" />}
                     </span>
                     <span className="meta">
                       {s.status === 'maybe' ? '可去，' : ''}停留到 {fmt(it.leave)}
@@ -457,6 +582,10 @@ function Day(props: {
                           </option>
                         ))}
                       </select>
+                      <button aria-pressed={props.pins[s.id] !== undefined} onClick={() => props.onPin(s.id, props.pins[s.id] === undefined)}>
+                        {props.pins[s.id] !== undefined ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+                        {props.pins[s.id] !== undefined ? '取消固定' : '固定在這天'}
+                      </button>
                       <a className="btn" href={gmNavigate(s)} target="_blank" rel="noopener">
                         <Navigation aria-hidden />
                         導航
@@ -484,9 +613,35 @@ function Day(props: {
                     : `結束，回住宿（預定 ${fmt(info.end)} 前）`}
             </span>
           </li>
-          {!r.overtime && info.end - r.finish >= 120 && (
+          {props.gap && (
             <li className="tl-free">
-              還有約 {dur(Math.floor((info.end - r.finish) / 30) * 30)} 空檔，可以到<a href="#spots">景點</a>找附近的地方，或留著慢慢逛街
+              <p>
+                還有約 <b>{dur(Math.floor(props.gap.free / 30) * 30)}</b> 空檔
+                {props.gap.picks.length ? '，附近可以順便去：' : '，可以留著慢慢逛街，或找附近的景點。'}
+              </p>
+              {props.gap.picks.length > 0 && (
+                <ul className="gap-list">
+                  {props.gap.picks.map(({ spot: x, near, minutes }) => (
+                    <li key={x.id}>
+                      <i className={`dot s-${x.status}`} />
+                      <span className="nm">
+                        {x.nameZh}
+                        <small>
+                          {STATUS_LABEL[x.status]}，離{near.nameZh}{legText(near, x)}，逛約 {dur(minutes)}
+                        </small>
+                      </span>
+                      <button className="small" onClick={() => props.onAddGap(x)}>
+                        <Plus aria-hidden />
+                        加進來
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button className="link" disabled={props.nearbyBusy} onClick={props.onAskNearby}>
+                <Sparkles aria-hidden />
+                {props.nearbyBusy ? '正在找…' : props.gap.picks.length ? '請 AI 再找一些附近的' : '請 AI 找這附近值得去的地方'}
+              </button>
             </li>
           )}
         </ol>

@@ -65,7 +65,7 @@ export function List({ toast, showOnMap }: { toast: (t: string, k?: 'ok' | 'err'
       </div>
 
       <div className="actions-bar">
-        <button className="primary small" disabled={busy || !must.length} onClick={findNearby}>
+        <button className="primary small" disabled={busy || !must.length} onClick={() => findNearby()}>
           <Sparkles aria-hidden />
           {busy ? '尋找中…' : '必去景點周邊推薦'}
         </button>

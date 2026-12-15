@@ -54,6 +54,8 @@ export function computeDay(spots: Spot[], info: DayInfo, trip: Trip, legModes?: 
     if (leg) {
       t += leg.minutes;
       travelMin += leg.minutes;
+      // 一天裡有長途移動（跨城市）：車上時間之外，回飯店也遠、人也累，盡量不要排在同一天
+      if (leg.minutes > 40) penalty += (leg.minutes - 40) * 1.5;
       walkKm += leg.walkKm;
       if (leg.mode === 'transit') transits++;
     }
