@@ -14,8 +14,8 @@ export default defineConfig({
         short_name: '旅行規劃',
         description: '從旅遊文章萃取景點、分類必去與可去，並在地圖上規劃日本自由行。',
         lang: 'zh-Hant',
-        theme_color: '#1d2f5e',
-        background_color: '#ffffff',
+        theme_color: '#fbf9f3',
+        background_color: '#f6f1e6',
         display: 'standalone',
         start_url: './',
         // Android：在其他 App 按「分享」可以直接把連結傳進來

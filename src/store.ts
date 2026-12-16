@@ -43,6 +43,8 @@ interface State {
   undo: () => void;
   updateSpot: (id: string, patch: Partial<Spot>) => void;
   removeSpot: (id: string) => void;
+  /** 從探索加入：已經有同一個地方就只改分類，沒有就新增；回傳景點 id */
+  addExplore: (spot: Omit<Spot, 'id' | 'createdAt' | 'status'>, status: Status) => string;
   plan: Plan | null;
   setPlan: (p: Plan | null) => void;
   /** 把景點移到第 day 天的第 index 個位置；day = -1 代表移出行程。pin = 同時固定在那天 */
@@ -222,6 +224,16 @@ export const useStore = create<State>()(
       },
       updateSpot: (id, patch) => set({ spots: get().spots.map((x) => (x.id === id ? { ...x, ...patch } : x)) }),
       removeSpot: (id) => set({ spots: get().spots.filter((x) => x.id !== id) }),
+      addExplore: (inc, status) => {
+        const cur = get().spots.find((s) => isSamePlace(s, inc));
+        if (cur) {
+          if (cur.status !== status) get().setStatus(cur.id, status);
+          return cur.id;
+        }
+        const id = uid();
+        set({ spots: [...get().spots, { ...inc, id, createdAt: Date.now(), status }] });
+        return id;
+      },
 
       importAll: (data) =>
         set({ trip: { ...defaultTrip, setup: true, ...data.trip }, articles: data.articles, spots: data.spots, plan: data.plan ?? null, stays: data.stays ?? [], history: [] }),

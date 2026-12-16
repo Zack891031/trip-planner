@@ -63,7 +63,7 @@ export function withKey(then: () => void) {
 
 export const openTrip = (mode: 'setup' | 'edit' = 'edit') => useUI.setState({ tripSheet: mode });
 
-export type Route = 'today' | 'collect' | 'spots' | 'plan' | 'settings';
+export type Route = 'today' | 'explore' | 'collect' | 'spots' | 'plan' | 'settings';
 export const go = (r: Route) => {
   if (location.hash.slice(1) !== r) location.hash = r;
 };

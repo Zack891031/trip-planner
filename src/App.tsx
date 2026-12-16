@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { CalendarDays, GalleryHorizontalEnd, MapPin, Navigation, Pencil, Settings2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { CalendarDays, Compass, GalleryHorizontalEnd, MapPin, Navigation, Pencil, Settings2 } from 'lucide-react';
 import { useStore } from './store';
 import { useGeoVerifier, useHashRoute, usePhotoFetcher } from './hooks';
 import { usePlanSync } from './planSync';
@@ -36,14 +36,21 @@ function migrateHash(): 'list' | 'map' {
   return h === 'map' ? 'map' : 'list';
 }
 
+// 探索地圖（含地圖輪廓和內建景點）比較大，點進去才載入
+const Explore = lazy(() => import('./views/Explore'));
+
 const onTrip = () => {
   const { plan, trip } = useStore.getState();
   return !!plan && tripDayIndex(trip) !== null;
 };
 
-const ROUTES = ['today', 'collect', 'spots', 'plan', 'settings'] as const;
+/** 第一次打開、還沒有任何景點：從探索開始 */
+const firstRoute = (): Route => (onTrip() ? 'today' : useStore.getState().spots.length ? 'collect' : 'explore');
+
+const ROUTES = ['today', 'explore', 'collect', 'spots', 'plan', 'settings'] as const;
 const TABS: [Route, string, typeof MapPin][] = [
   ['today', '今天', Navigation],
+  ['explore', '探索', Compass],
   ['collect', '收集', GalleryHorizontalEnd],
   ['spots', '景點', MapPin],
   ['plan', '行程', CalendarDays],
@@ -57,7 +64,7 @@ export default function App() {
   // 先讀分享參數（會把網址改成 #collect），再決定目前頁面
   const [shared] = useState<string | null>(readShared);
   // 旅行期間打開 App：直接到「今天」
-  const [route, go] = useHashRoute(ROUTES, onTrip() ? 'today' : 'collect');
+  const [route, go] = useHashRoute(ROUTES, firstRoute());
   const { spots, trip, usage, settings, plan } = useStore();
   const planChanges = useStore((s) => s.plan?.changes?.length ?? 0);
   const { toast: toastMsg, keyOpen, tripSheet } = useUI();
@@ -68,9 +75,9 @@ export default function App() {
     detectServer();
   }, []);
 
-  // 第一次打開：先建立這趟旅行
+  // 第一次打開：先建立這趟旅行（在探索頁就先逛，收藏第一個景點時再問）
   useEffect(() => {
-    if (!useStore.getState().trip.setup && !shared) openTrip('setup');
+    if (!useStore.getState().trip.setup && !shared && location.hash.slice(1) !== 'explore' && firstRoute() !== 'explore') openTrip('setup');
   }, [shared]);
 
   // 從其他 App 分享進來的連結：直接開始整理（沒有金鑰會先請你輸入）
@@ -101,7 +108,7 @@ export default function App() {
   const showToday = route === 'today' || (!!plan && tripDayIndex(trip) !== null);
 
   return (
-    <div className="app">
+    <div className={`app${route === 'explore' ? ' on-explore' : ''}`}>
       <header className="top">
         <div className="brand">
           <div className="brand-row">
@@ -142,7 +149,7 @@ export default function App() {
             })}
           </div>
         )}
-        <nav className={`tabs${showToday ? ' four' : ''}`} aria-label="主要頁面">
+        <nav className={`tabs${showToday ? ' five' : ''}`} aria-label="主要頁面">
           {TABS.filter(([r]) => r !== 'today' || showToday).map(([r, label, Icon]) => (
             <a key={r} href={`#${r}`} aria-current={route === r ? 'page' : undefined} onClick={() => go(r)}>
               <Icon aria-hidden />
@@ -156,6 +163,11 @@ export default function App() {
 
       <main>
         {route === 'today' && <Today />}
+        {route === 'explore' && (
+          <Suspense fallback={<div className="explore loading" aria-busy="true" />}>
+            <Explore />
+          </Suspense>
+        )}
         {route === 'collect' && <Collect />}
         {route === 'spots' && <Spots initial={spotsView} />}
         {route === 'plan' && <Itinerary toast={toast} />}

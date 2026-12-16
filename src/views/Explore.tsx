@@ -1,0 +1,708 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowRight, ChevronLeft, Heart, X } from 'lucide-react';
+import MAP from '../explore/japan-map.json';
+import { REGIONS, proj, regionById, cityById, type ExCity, type ExRegion, type ExSpot } from '../explore/data';
+import { Doodles, ExIcon } from '../explore/icons';
+import { useWikiPhotos } from '../explore/photos';
+import { useStore, isSamePlace } from '../store';
+import { findGallery, type Photo } from '../photos';
+import { go, openTrip, toast } from '../ui';
+import { goPlan } from '../actions';
+import { dayInfos } from '../plan/time';
+import { Facts, Highlights, MapActions, Tips } from '../components/SpotInfo';
+import { Gallery } from '../components/Gallery';
+import type { Spot, Status } from '../types';
+
+/*
+ * 探索日本：日本全圖 → 地方 → 城市 → 景點。
+ * 地圖用 SVG 的 viewBox 移動和縮放（向量重畫，不用 CSS 放大整張圖：iPhone 放太大的圖層會畫不出來）。
+ */
+
+type Level = { region?: string; city?: string };
+type Cam = { cx: number; cy: number; w: number };
+
+const BLOB = [
+  '58% 42% 55% 45% / 50% 58% 42% 50%',
+  '45% 55% 42% 58% / 56% 44% 56% 44%',
+  '52% 48% 60% 40% / 44% 54% 46% 56%',
+  '40% 60% 50% 50% / 52% 46% 54% 48%',
+];
+const FILL: Record<string, string> = {
+  hokkaido: '#e3ecea',
+  tohoku: '#e6ebd9',
+  kanto: '#f2e9d8',
+  chubu: '#ebe7d8',
+  kansai: '#f3dfd2',
+  chugoku: '#f1ead4',
+  shikoku: '#dfebe4',
+  kyushu: '#f1e2da',
+  okinawa: '#deebec',
+};
+const COAST = Object.values(MAP.regions).join(' ');
+const [VX, VY, VW, VH] = MAP.viewBox;
+const FUJI = proj(138.73, 35.36);
+// 日本全圖上的小裝飾（地圖座標）
+const WAVES: [number, number][] = [
+  [443, 644],
+  [343, 700],
+  [506, 519],
+  [160, 44],
+  [249, 83],
+  [204, 705],
+];
+const DECOR: { id: string; x: number; y: number; w: number; h: number }[] = [
+  { id: 'dc-tree', x: 521, y: 89, w: 22, h: 22 },
+  { id: 'dc-bird', x: 415, y: -17, w: 30, h: 14 },
+  { id: 'dc-bird', x: 479, y: 708, w: 22, h: 10 },
+  { id: 'dc-cloud', x: 190, y: -53, w: 56, h: 22 },
+];
+
+/** 換頁再回來時停在原本的地方 */
+let lastLevel: Level = {};
+
+const nextMonth = () => ((new Date().getMonth() + 1) % 12) + 1;
+
+/** 內建景點 → App 的景點資料 */
+function toSpot(sp: ExSpot, city: ExCity, photo: Photo | null | undefined): Omit<Spot, 'id' | 'createdAt' | 'status'> {
+  return {
+    nameZh: sp.zh,
+    nameJa: sp.ja,
+    city: city.name,
+    area: city.name,
+    category: sp.cat,
+    summary: sp.summary,
+    highlights: sp.hl,
+    tips: sp.tips,
+    ticket: sp.ticket ?? null,
+    stayMinutes: sp.stay,
+    reservation: sp.reserve ?? null,
+    closedDays: sp.closed ?? null,
+    bestTime: sp.best ?? null,
+    openHours: sp.hours ?? null,
+    lat: sp.lat,
+    lng: sp.lng,
+    geo: 'verified',
+    geoChecked: true,
+    mentions: [],
+    source: 'explore',
+    photo: photo === undefined ? undefined : photo,
+  };
+}
+
+/** 這個內建景點在清單裡的樣子（可能是之前從文章加的同一個地方） */
+const findMine = (spots: Spot[], sp: ExSpot) => spots.find((s) => isSamePlace(s, { nameJa: sp.ja, nameZh: sp.zh, lat: sp.lat, lng: sp.lng }));
+
+/** 設定這個景點的分類；null = 拿掉（從探索加的、還沒排進行程就直接刪掉） */
+function setExplore(sp: ExSpot, city: ExCity, region: ExRegion, status: Status | null, photo: Photo | null | undefined) {
+  const st = useStore.getState();
+  const mine = findMine(st.spots, sp);
+  const prev = mine ? { ...mine } : null;
+  const inPlan = (id: string) => !!st.plan?.days.some((d) => d.includes(id));
+  let id = mine?.id;
+  if (status) {
+    id = st.addExplore(toSpot(sp, city, photo), status);
+    if (!st.trip.region) st.setTrip({ region: region.trip });
+  } else if (mine) {
+    if (mine.source === 'explore' && !inPlan(mine.id)) st.removeSpot(mine.id);
+    else st.setStatus(mine.id, 'skip');
+  }
+  const undo = () => {
+    const s = useStore.getState();
+    if (!prev) {
+      if (id) s.removeSpot(id);
+    } else if (s.spots.some((x) => x.id === prev.id)) s.setStatus(prev.id, prev.status);
+    else useStore.setState({ spots: [...s.spots, prev] });
+  };
+  const label =
+    status === 'must' ? `加入必去：${sp.zh}` : status === 'maybe' ? `加入可去：${sp.zh}` : status === 'skip' ? `不去：${sp.zh}` : `拿掉了：${sp.zh}`;
+  // 還沒建立旅行：第一次收藏時提醒設定日期（之後才能排行程）
+  if (status && !useStore.getState().trip.setup) toast(label, 'ok', { label: '設定日期', run: () => openTrip('setup') });
+  else toast(label, 'ok', { label: '復原', run: undo });
+}
+
+export default function Explore() {
+  const stage = useRef<HTMLDivElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState({ W: 390, H: 760 });
+  const [lv, setLv] = useState<Level>(lastLevel);
+  const [detail, setDetail] = useState<string | null>(null);
+  const trip = useStore((s) => s.trip);
+  const spots = useStore((s) => s.spots);
+  const first = dayInfos(trip)[0]?.date;
+  const [month, setMonth] = useState(() => (first ? first.getMonth() + 1 : nextMonth()));
+  const [moving, setMoving] = useState(false);
+
+  useEffect(() => {
+    lastLevel = lv;
+  }, [lv]);
+
+  // 舞台大小（手機全螢幕、電腦是中間一欄）
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const on = () => setSize({ W: el.clientWidth || 390, H: el.clientHeight || 760 });
+    on();
+    const ro = new ResizeObserver(on);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const region = lv.region ? regionById(lv.region) : undefined;
+  const city = lv.city ? cityById(lv.city) : undefined;
+  const level: 'japan' | 'region' | 'city' = city ? 'city' : region ? 'region' : 'japan';
+  const { W, H } = size;
+  const sheetH = Math.round(level === 'japan' ? 168 : level === 'region' ? (region?.cities.length ? H * 0.5 : Math.min(300, H * 0.42)) : H * 0.6);
+
+  // 鏡頭：地圖座標 (x, y) 放在畫面 (sx, sy)，每單位 sc 像素
+  const target = useMemo(() => {
+    const at = (x: number, y: number, sc: number, sx: number, sy: number): Cam & { sc: number } => {
+      const w = W / sc;
+      return { cx: x - sx / sc + w / 2, cy: y - sy / sc + H / sc / 2, w, sc };
+    };
+    if (level === 'japan') {
+      const sc = Math.min((W + 28) / VW, (H - sheetH - 70) / VH);
+      const free = H - sheetH - VH * sc;
+      const top = free > 200 ? free / 2 + 30 : Math.max(40, Math.min(100, free + 14));
+      return at(VX, VY, sc, (W - VW * sc) / 2, top);
+    }
+    if (level === 'region' && region && region.cities.length) {
+      const pts = region.cities.map((c) => proj(c.lng, c.lat));
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const top = 150;
+      const bottom = H - sheetH - 40;
+      const sc = Math.min(7, (W - 190) / Math.max(1, x1 - x0), (bottom - top) / Math.max(1, y1 - y0));
+      return at((x0 + x1) / 2, (y0 + y1) / 2, sc, W / 2, (top + bottom) / 2);
+    }
+    if (level === 'region' && region) return at(region.at[0], region.at[1], 2.2, W / 2, (H - sheetH) / 2 + 30);
+    const p = proj(city!.lng, city!.lat);
+    return at(p[0], p[1], 7, 60, Math.min(222, H - sheetH - 30));
+  }, [level, region, city, W, H, sheetH]);
+
+  // 換層的時候平滑移動；只改大小時直接跳過去
+  const cam = useRef<Cam | null>(null);
+  const lastKey = useRef('');
+  useLayoutEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const apply = (c: Cam) => {
+      const h = (c.w * H) / W;
+      el.setAttribute('viewBox', `${(c.cx - c.w / 2).toFixed(3)} ${(c.cy - h / 2).toFixed(3)} ${c.w.toFixed(3)} ${h.toFixed(3)}`);
+    };
+    const key = `${lv.region}/${lv.city}`;
+    const from = cam.current;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!from || key === lastKey.current || reduce) {
+      lastKey.current = key;
+      cam.current = target;
+      apply(target);
+      setMoving(false);
+      return;
+    }
+    lastKey.current = key;
+    setMoving(true);
+    let raf = 0;
+    let t0 = 0;
+    const step = (now: number) => {
+      if (!t0) t0 = now;
+      const t = Math.min(1, (now - t0) / 750);
+      const e = 1 - Math.pow(1 - t, 3);
+      const c: Cam =
+        t >= 1
+          ? target
+          : {
+              cx: from.cx + (target.cx - from.cx) * e,
+              cy: from.cy + (target.cy - from.cy) * e,
+              w: Math.exp(Math.log(from.w) + (Math.log(target.w) - Math.log(from.w)) * e),
+            };
+      cam.current = c;
+      apply(c);
+      if (t < 1) raf = requestAnimationFrame(step);
+      else setMoving(false);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, lv.region, lv.city, W, H]);
+
+  const vx = target.cx - target.w / 2;
+  const vy = target.cy - H / target.sc / 2;
+  const scr = (x: number, y: number) => [(x - vx) * target.sc, (y - vy) * target.sc] as const;
+
+  // 照片：地方的小照片、城市照片、景點照片（日文維基百科的代表圖）
+  const titles = useMemo(() => {
+    const t = REGIONS.map((r) => r.wiki);
+    if (region) t.push(...region.cities.map((c) => c.wiki));
+    if (city) t.push(...city.spots.map((s) => s.wiki ?? s.ja));
+    return t;
+  }, [region, city]);
+  const photos = useWikiPhotos(titles);
+  const pic = (t: string) => photos[t] ?? null;
+
+  const open = (patch: Level) => {
+    setLv(patch);
+    document.querySelector('.ex-scroll')?.scrollTo({ top: 0 });
+  };
+  const back = () => open(city ? { region: lv.region } : {});
+
+  // 地圖上的點和標籤
+  const dots: { x: number; y: number; size: number; cls: string }[] = [];
+  const labels: {
+    x: number;
+    y: number;
+    name: string;
+    icon: ExRegion['icon'];
+    tint: string;
+    photo?: string;
+    tag?: string;
+    aria: string;
+    on: () => void;
+  }[] = [];
+  if (level === 'japan') {
+    for (const r of REGIONS) {
+      const [x, y] = scr(r.at[0], r.at[1]);
+      dots.push({ x, y, size: 7, cls: 'r' });
+      const tag = r.tags[month];
+      labels.push({
+        x: x + r.off[0],
+        y: y + r.off[1],
+        name: r.name,
+        icon: r.icon,
+        tint: r.tint,
+        photo: pic(r.wiki)?.src,
+        tag,
+        aria: r.name + (tag ? `，${month} 月：${tag}` : ''),
+        on: () => open({ region: r.id }),
+      });
+    }
+  } else if (level === 'region' && region) {
+    for (const c of region.cities) {
+      const [x, y] = scr(...proj(c.lng, c.lat));
+      dots.push({ x, y, size: 11, cls: 'c' });
+      // 下面的卡片已經有照片，地圖標籤只放圖示
+      labels.push({
+        x: x + c.off[0],
+        y: y + c.off[1],
+        name: c.name,
+        icon: c.icon,
+        tint: c.tint,
+        aria: `看${c.name}`,
+        on: () => open({ region: region.id, city: c.id }),
+      });
+    }
+  } else if (city) {
+    const [x, y] = scr(...proj(city.lng, city.lat));
+    dots.push({ x, y, size: 16, cls: 'me' });
+  }
+  // 日本全圖的標籤跟著地圖大小縮放（位置是照 0.72 倍的地圖排的）；也不要超出畫面、不要被下面的面板蓋住
+  const k = level === 'japan' ? Math.max(0.8, Math.min(1.15, target.sc / 0.72)) : 1;
+  for (const l of labels) {
+    if (k !== 1) {
+      const a = level === 'japan' ? REGIONS.find((r) => r.name === l.name)! : null;
+      if (a) {
+        const [ax, ay] = scr(a.at[0], a.at[1]);
+        l.x = ax + a.off[0] * (target.sc / 0.72);
+        l.y = ay + a.off[1] * (target.sc / 0.72);
+      }
+    }
+    const half = ((44 + l.name.length * 16 + (l.tag ? 14 + l.tag.length * 12 : 0)) / 2) * k;
+    l.x = Math.max(half + 6, Math.min(W - half - 6, l.x));
+    l.y = Math.min(l.y, H - sheetH - 8);
+  }
+
+  const must = spots.filter((s) => s.status === 'must').length;
+  const heroH = H - sheetH + 28;
+  const heroW = Math.min(290, W * 0.74);
+
+  const det = detail && city ? city.spots.find((s) => s.id === detail) : undefined;
+
+  return (
+    <div className="explore" ref={stage} data-level={level}>
+      <Doodles />
+      <svg ref={svg} className="ex-map" aria-hidden width={W} height={H}>
+        <defs>
+          <path id="ex-coast" vectorEffect="non-scaling-stroke" d={COAST} />
+        </defs>
+        <g fill="none" strokeLinejoin="round" strokeLinecap="round">
+          <use href="#ex-coast" stroke="#f3f6f1" strokeWidth="30" opacity=".45" />
+          <use href="#ex-coast" stroke="#f5f7f2" strokeWidth="16" opacity=".7" />
+          <use href="#ex-coast" stroke="#c8d7d3" strokeWidth="3.2" />
+        </g>
+        <g stroke="#fbf8f1" strokeWidth=".9" strokeLinejoin="round" strokeOpacity=".9">
+          {Object.entries(MAP.regions).map(([k, d]) => (
+            <path key={k} vectorEffect="non-scaling-stroke" fill={FILL[k]} d={d} className={k === lv.region ? 'on' : undefined} />
+          ))}
+        </g>
+        <rect
+          vectorEffect="non-scaling-stroke"
+          x={MAP.okiBox[0]}
+          y={MAP.okiBox[1]}
+          width={MAP.okiBox[2]}
+          height={MAP.okiBox[3]}
+          rx="6"
+          fill="none"
+          stroke="#adc4c7"
+          strokeWidth="1"
+          strokeDasharray="3 3"
+        />
+      </svg>
+      <div className="ex-grain" aria-hidden />
+
+      {!moving && level === 'japan' && (
+        <div className="ex-fade" aria-hidden>
+          {WAVES.map(([x, y], i) => {
+            const [sx, sy] = scr(x, y);
+            return sy < H - sheetH ? (
+              <svg key={i} className="ex-doodle" style={{ left: sx, top: sy, width: 34, height: 10 }}>
+                <use href="#dc-wave" />
+              </svg>
+            ) : null;
+          })}
+          {[
+            {
+              id: 'dc-fuji',
+              x: FUJI[0],
+              y: FUJI[1],
+              w: 30,
+              h: 20,
+              center: true,
+            },
+            ...DECOR,
+          ].map((d, i) => {
+            const [sx, sy] = scr(d.x, d.y);
+            const left = 'center' in d ? sx - 15 : sx;
+            const top = 'center' in d ? sy - 24 : sy;
+            return top > 0 && top < H - sheetH && left < W - 10 ? (
+              <svg key={i} className="ex-doodle" style={{ left, top, width: d.w, height: d.h }}>
+                <use href={`#${d.id}`} />
+              </svg>
+            ) : null;
+          })}
+        </div>
+      )}
+
+      {dots.map((d, i) => (
+        <i key={i} className={`ex-dot ${d.cls}`} style={{ left: d.x, top: d.y, width: d.size, height: d.size }} aria-hidden />
+      ))}
+      {!moving &&
+        labels.map((l) => (
+          <button
+            key={l.name}
+            className="ex-label ex-fade"
+            style={{
+              left: l.x,
+              top: l.y,
+              scale: k === 1 ? undefined : String(k),
+            }}
+            aria-label={l.aria}
+            onClick={l.on}
+          >
+            <span
+              className="ex-ph"
+              style={{
+                backgroundColor: l.tint,
+                boxShadow: `0 0 0 2px ${l.tint}`,
+                backgroundImage: l.photo ? `url("${l.photo}")` : undefined,
+              }}
+            >
+              {!l.photo && <ExIcon name={l.icon} size={15} width={1.6} />}
+            </span>
+            {l.name}
+            {l.tag && (
+              <span className="ex-tag">
+                <i />
+                {l.tag}
+              </span>
+            )}
+          </button>
+        ))}
+
+      {level === 'japan' && (
+        <div className="ex-title ex-fade">
+          <h1>探索日本</h1>
+          <span>EXPLORE JAPAN</span>
+        </div>
+      )}
+      {level !== 'japan' && (
+        <button className="ex-back" aria-label="回上一層" onClick={back}>
+          <ChevronLeft aria-hidden />
+        </button>
+      )}
+      {level === 'region' && region && (
+        <div className="ex-place ex-fade" key={region.id}>
+          <h1>{region.name}</h1>
+          <span>{region.kana}</span>
+        </div>
+      )}
+      {level === 'city' && city && (
+        <>
+          {pic(city.wiki) && (
+            <div
+              key={city.id}
+              className="ex-hero ex-ph ex-fade"
+              aria-hidden
+              style={{
+                width: heroW,
+                height: heroH,
+                backgroundImage: `url("${pic(city.wiki)!.src}")`,
+                backgroundPosition: city.pos,
+              }}
+            />
+          )}
+          <div className="ex-city-title ex-fade" key={`t-${city.id}`}>
+            <h1>{city.name}</h1>
+            <span>{city.kana}</span>
+          </div>
+        </>
+      )}
+
+      <section className="ex-sheet" style={{ height: sheetH }} aria-label={level === 'japan' ? '選擇地方' : (city ?? region)?.name}>
+        <svg className="ex-wave-top" viewBox="0 0 390 22" preserveAspectRatio="none" aria-hidden>
+          <path d="M0 22V12C40 2 80 2 120 10s80 10 125 2 95-12 145 0V22z" />
+        </svg>
+        <div className="ex-scroll">
+          {level === 'japan' && (
+            <div className="ex-stack">
+              <div className="ex-head">
+                <h2>幾月出發？</h2>
+                <span>地圖上會標出當月的季節亮點</span>
+              </div>
+              <div className="ex-months" role="radiogroup" aria-label="出發月份">
+                {Array.from({ length: 12 }, (_, i) => (
+                  <button key={i} role="radio" aria-checked={i + 1 === month} aria-label={`${i + 1} 月`} onClick={() => setMonth(i + 1)}>
+                    {i + 1}
+                  </button>
+                ))}
+              </div>
+              <p className="ex-credit">
+                地圖輪廓：地球地圖日本（國土地理院）。
+                {REGIONS.some((r) => pic(r.wiki)) && '照片：日文維基百科各條目。'}
+              </p>
+            </div>
+          )}
+
+          {level === 'region' && region && (
+            <div className="ex-stack ex-fade" key={region.id}>
+              <p className="ex-text">{region.desc}</p>
+              <div className="ex-facts">
+                <div>
+                  建議玩 <b>{region.days}</b>
+                </div>
+                <div>
+                  機場 <b>{region.airport}</b>
+                </div>
+              </div>
+              {region.cities.length > 0 ? (
+                <div className="ex-cities">
+                  {region.cities.map((c, i) => (
+                    <button key={c.id} onClick={() => open({ region: region.id, city: c.id })} aria-label={`看${c.name}`}>
+                      <span
+                        className="ex-ph"
+                        style={{
+                          borderRadius: BLOB[i % BLOB.length],
+                          boxShadow: `0 0 0 4px ${c.tint}`,
+                          backgroundImage: pic(c.wiki) ? `url("${pic(c.wiki)!.src}")` : undefined,
+                        }}
+                      >
+                        {!pic(c.wiki) && <ExIcon name={c.icon} size={28} width={1.5} />}
+                      </span>
+                      <b>{c.name}</b>
+                      <small>{c.days}</small>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="ex-soon">
+                  <p>
+                    {region.name}
+                    的城市和景點還在整理中，很快就會加上。想先去的話，可以貼遊記文章，讓 AI 幫你整理景點。
+                  </p>
+                  <button onClick={() => go('collect')}>
+                    用文章加景點
+                    <ArrowRight aria-hidden />
+                  </button>
+                </div>
+              )}
+              {region.cities.length > 0 && <p className="ex-credit">照片：日文維基百科各條目。</p>}
+            </div>
+          )}
+
+          {level === 'city' && city && region && (
+            <div className="ex-stack ex-fade" key={city.id}>
+              <div className="ex-cityhead">
+                <p className="ex-text">{city.short}</p>
+                <span className="ex-pill">
+                  建議 <b>{city.days}</b>
+                </span>
+              </div>
+              <div>
+                <h3 className="ex-sub">什麼時候去</h3>
+                <div
+                  className="ex-season"
+                  aria-label={`推薦月份：${city.season
+                    .map((v, i) => (v === 2 ? `${i + 1} 月` : ''))
+                    .filter(Boolean)
+                    .join('、')}`}
+                >
+                  {city.season.map((v, i) => (
+                    <div key={i} className={i + 1 === month ? 'now' : undefined} aria-hidden>
+                      <i className={`v${v}`} />
+                      {i + 1}
+                    </div>
+                  ))}
+                </div>
+                <p className="ex-note">{city.seasonNote}</p>
+              </div>
+              <h3 className="ex-sub">
+                有名的景點<span>點愛心加入必去</span>
+              </h3>
+              <ul className="ex-spots">
+                {city.spots.map((sp, i) => {
+                  const mine = findMine(spots, sp);
+                  const on = mine?.status === 'must' || mine?.status === 'maybe';
+                  const ph = pic(sp.wiki ?? sp.ja);
+                  return (
+                    <li key={sp.id}>
+                      <button className="ex-spot" onClick={() => setDetail(sp.id)}>
+                        <span
+                          className="ex-ph"
+                          style={{
+                            borderRadius: BLOB[(i + 2) % BLOB.length],
+                            backgroundImage: ph ? `url("${ph.src}")` : undefined,
+                          }}
+                        >
+                          {!ph && <ExIcon name={sp.icon} size={26} width={1.5} />}
+                          <em>{String(i + 1).padStart(2, '0')}</em>
+                        </span>
+                        <span className="ex-spot-text">
+                          <b>{sp.zh}</b>
+                          <small>{sp.line}</small>
+                          <span className="ex-meta">
+                            {sp.cat} · 約 {sp.stay >= 60 ? `${Math.round(sp.stay / 6) / 10} 小時` : `${sp.stay} 分鐘`}
+                            {mine && mine.status !== 'unsorted' && (
+                              <span className={`ex-status s-${mine.status}`}>
+                                {mine.status === 'must' ? '必去' : mine.status === 'maybe' ? '可去' : '不去'}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        className={`ex-heart${on ? ' on' : ''}${mine?.status === 'maybe' ? ' maybe' : ''}`}
+                        aria-pressed={on}
+                        aria-label={on ? `從清單拿掉 ${sp.zh}` : `${sp.zh} 加入必去`}
+                        onClick={() => setExplore(sp, city, region, on ? null : 'must', ph)}
+                      >
+                        <Heart aria-hidden />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="ex-credit">照片：日文維基百科各條目。門票、時間是大約的參考，出發前請看官方最新公告。</p>
+            </div>
+          )}
+        </div>
+        {level !== 'japan' && must > 0 && (
+          <div className="ex-cta">
+            <button onClick={() => (useStore.getState().trip.setup ? goPlan() : openTrip('setup'))}>
+              必去 {must} 個景點・排行程
+              <ArrowRight aria-hidden />
+            </button>
+          </div>
+        )}
+      </section>
+
+      {det && city && region && <SpotSheet sp={det} city={city} region={region} photo={pic(det.wiki ?? det.ja)} onClose={() => setDetail(null)} />}
+    </div>
+  );
+}
+
+/** 景點介紹：照片、介紹、看點、資訊、小撇步，和加入必去／可去 */
+function SpotSheet({ sp, city, region, photo, onClose }: { sp: ExSpot; city: ExCity; region: ExRegion; photo: Photo | null; onClose: () => void }) {
+  const spots = useStore((s) => s.spots);
+  const photosOn = useStore((s) => s.settings.photos);
+  const mine = findMine(spots, sp);
+  const [gallery, setGallery] = useState<Photo[] | undefined>(mine?.gallery);
+  const base = useMemo(
+    () => ({
+      ...toSpot(sp, city, photo),
+      id: `ex-${sp.id}`,
+      createdAt: 0,
+      status: 'unsorted' as Status,
+    }),
+    [sp, city, photo],
+  );
+  useEffect(() => {
+    if (gallery?.length || !photosOn) return;
+    let alive = true;
+    findGallery(base)
+      .then((g) => alive && setGallery(g))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, photosOn]);
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+    const on = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    addEventListener('keydown', on);
+    return () => removeEventListener('keydown', on);
+  }, [onClose]);
+
+  const s: Spot = {
+    ...base,
+    gallery: gallery?.length ? gallery : photo ? [photo] : [],
+  };
+  const pick = (st: Status | null) => {
+    setExplore(sp, city, region, st, photo);
+    // 已經抓到的照片一起存起來，清單上不用再找一次
+    const id = findMine(useStore.getState().spots, sp)?.id;
+    if (id && gallery?.length && !findMine(useStore.getState().spots, sp)?.gallery?.length) useStore.getState().updateSpot(id, { gallery });
+  };
+  const cur = mine?.status;
+  const opts: [Status, string][] = [
+    ['must', '必去'],
+    ['maybe', '可去'],
+    ['skip', '不去'],
+  ];
+  return createPortal(
+    <div className="ex-detail-wrap" onClick={onClose}>
+      <div className="ex-detail" role="dialog" aria-modal="true" aria-label={sp.zh} onClick={(e) => e.stopPropagation()}>
+        <button ref={close} className="ex-close" aria-label="關閉" onClick={onClose}>
+          <X aria-hidden />
+        </button>
+        <div className="ex-detail-body">
+          <Gallery s={s} className="ex-gallery" />
+          <header className="ex-dhead">
+            <span className="ex-cat">
+              <ExIcon name={sp.icon} size={14} />
+              {city.name}・{sp.cat}
+            </span>
+            <h2>{sp.zh}</h2>
+            <p lang="ja">{sp.ja}</p>
+          </header>
+          <p className="ex-text">{sp.summary}</p>
+          <Highlights s={s} />
+          <Facts s={s} />
+          {sp.hours && <p className="ex-note">開放時間：{sp.hours}</p>}
+          <Tips s={s} />
+          <MapActions s={s} />
+          <p className="ex-credit">門票、時間是大約的參考，出發前請看官方最新公告。</p>
+        </div>
+        <div className="ex-pick" role="group" aria-label="加到哪裡">
+          {opts.map(([st, label]) => (
+            <button key={st} className={`p-${st}`} aria-pressed={cur === st} onClick={() => pick(cur === st ? null : st)}>
+              {st !== 'skip' && <Heart aria-hidden />}
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

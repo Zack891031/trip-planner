@@ -1,6 +1,6 @@
-import { CalendarDays, Check, Sparkles, Undo2 } from 'lucide-react';
+import { CalendarDays, Check, Compass, Sparkles, Undo2 } from 'lucide-react';
 import { useStore } from '../store';
-import { useUI } from '../ui';
+import { go, useUI } from '../ui';
 import { SAMPLE_SPOTS } from '../sample';
 import { toast } from '../ui';
 import { findNearby } from '../importer';
@@ -45,6 +45,14 @@ function Intro({ onSample }: { onSample: () => void }) {
   return (
     <section className="intro" aria-labelledby="intro-h">
       <h2 id="intro-h">從文章到行程</h2>
+      {/* 沒有在看遊記的人：從地圖挑景點 */}
+      <button className="intro-explore" onClick={() => go('explore')}>
+        <span>
+          <b>還沒有想去的地方？</b>
+          <small>到「探索」看日本地圖，各地的季節、城市和必去景點都整理好了</small>
+        </span>
+        <Compass aria-hidden />
+      </button>
       {/* 像路線圖一樣，依序走 */}
       <ol className="route">
         <li className="here">

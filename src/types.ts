@@ -44,7 +44,8 @@ export interface Spot {
   geoChecked?: boolean;
   mentions: Mention[];
   status: Status;
-  source: 'article' | 'nearby' | 'sample';
+  /** explore = 從「探索」地圖加入的內建景點 */
+  source: 'article' | 'nearby' | 'sample' | 'explore';
   /** 周邊推薦：是哪個必去景點附近 */
   nearOf?: string;
   walkMinutes?: number;
