@@ -10,8 +10,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icon-192.png', 'icon-512.png'],
       manifest: {
-        name: '旅行規劃',
-        short_name: '旅行規劃',
+        name: 'Trip Planner',
+        short_name: 'Trip Planner',
         description: '從旅遊文章萃取景點、分類必去與可去，並在地圖上規劃日本自由行。',
         lang: 'zh-Hant',
         theme_color: '#fbf9f3',
