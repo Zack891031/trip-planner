@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, ChevronLeft, Heart, X } from 'lucide-react';
 import MAP from '../explore/japan-map.json';
-import { REGIONS, proj, regionById, cityById, type ExCity, type ExRegion, type ExSpot } from '../explore/data';
+import { REGIONS, mapXY, proj, regionById, cityById, type ExCity, type ExRegion, type ExSpot } from '../explore/data';
 import { Doodles, ExIcon } from '../explore/icons';
 import { bigger, useCommonsPhotos, useWikiPhotos, type CommonsQuery } from '../explore/photos';
 import SEARCH from '../explore/search.json';
@@ -177,7 +177,7 @@ export default function Explore() {
       return at(VX, VY, sc, (W - VW * sc) / 2, top);
     }
     if (level === 'region' && region && region.cities.length) {
-      const pts = region.cities.map((c) => proj(c.lng, c.lat));
+      const pts = region.cities.map((c) => mapXY(c.lng, c.lat));
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -189,7 +189,7 @@ export default function Explore() {
       return at((x0 + x1) / 2, (y0 + y1) / 2, sc, (l + r) / 2, (top + bottom) / 2);
     }
     if (level === 'region' && region) return at(region.at[0], region.at[1], 2.2, W / 2, (H - sheetH) / 2 + 30);
-    const p = proj(city!.lng, city!.lat);
+    const p = mapXY(city!.lng, city!.lat);
     // 城市點放在直排標題下面（名字長的標題比較長）
     const titleEnd = 80 + longest(city!.name) * titleSize(city!.name) * 1.2;
     return at(p[0], p[1], 7, 60, Math.min(Math.max(222, titleEnd + 36), H - sheetH - 24));
@@ -326,7 +326,7 @@ export default function Explore() {
     }
   } else if (level === 'region' && region) {
     for (const c of region.cities) {
-      const [x, y] = scr(...proj(c.lng, c.lat));
+      const [x, y] = scr(...mapXY(c.lng, c.lat));
       dots.push({ x, y, size: 11, cls: 'c' });
       // 下面的卡片已經有照片，地圖標籤只放圖示
       labels.push({
@@ -344,7 +344,7 @@ export default function Explore() {
       });
     }
   } else if (city) {
-    const [x, y] = scr(...proj(city.lng, city.lat));
+    const [x, y] = scr(...mapXY(city.lng, city.lat));
     dots.push({ x, y, size: 16, cls: 'me' });
   }
   // 日本全圖的標籤跟著地圖大小縮放（預設位置是照 0.72 倍的地圖排的）

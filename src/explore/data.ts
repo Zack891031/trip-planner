@@ -1,5 +1,6 @@
 import type { Category } from '../types';
 import { CHUBU_CITIES, HOKKAIDO_CITIES, TOHOKU_CITIES } from './north';
+import { CHUGOKU_CITIES, KYUSHU_CITIES, OKINAWA_CITIES, SHIKOKU_CITIES } from './west';
 
 /**
  * 探索地圖的內建內容：地方 → 旅遊城市 → 景點。
@@ -93,6 +94,8 @@ export interface ExRegion {
 /** 地圖投影：經緯度 → 地圖座標（跟 japan-map.json 的輪廓同一套） */
 const COS = Math.cos((36 * Math.PI) / 180);
 export const proj = (lng: number, lat: number): [number, number] => [(lng - 128) * COS * 40, (46 - lat) * 40];
+/** 城市在地圖上的位置：沖繩本島畫在左上角的小框裡，座標要跟著搬過去 */
+export const mapXY = (lng: number, lat: number): [number, number] => (lat < 27.5 ? proj(lng + 3.6, lat + 14.6) : proj(lng, lat));
 
 const KYOTO: ExSpot[] = [
   {
@@ -1269,7 +1272,7 @@ export const REGIONS: ExRegion[] = [
     days: '4–6 天',
     airport: '廣島機場 HIJ',
     trip: '其他',
-    cities: [],
+    cities: CHUGOKU_CITIES,
   },
   {
     id: 'shikoku',
@@ -1285,7 +1288,7 @@ export const REGIONS: ExRegion[] = [
     days: '4–6 天',
     airport: '高松機場 TAK',
     trip: '其他',
-    cities: [],
+    cities: SHIKOKU_CITIES,
   },
   {
     id: 'kyushu',
@@ -1308,7 +1311,7 @@ export const REGIONS: ExRegion[] = [
     days: '5–7 天',
     airport: '福岡機場 FUK',
     trip: '九州',
-    cities: [],
+    cities: KYUSHU_CITIES,
   },
   {
     id: 'okinawa',
@@ -1324,7 +1327,7 @@ export const REGIONS: ExRegion[] = [
     days: '4–5 天',
     airport: '那霸機場 OKA',
     trip: '沖繩',
-    cities: [],
+    cities: OKINAWA_CITIES,
   },
 ];
 
