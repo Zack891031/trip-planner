@@ -84,3 +84,125 @@ export function useWikiPhotos(titles: string[]): Record<string, Photo | null | u
   }, [key, on]);
   return on ? Object.fromEntries(titles.map((t) => [t, cache[t]])) : Object.fromEntries(titles.map((t) => [t, null]));
 }
+
+/**
+ * 維基共享資源的「優質圖片」「精選圖片」：用英文名稱搜尋，只要橫式、可以標示作者的授權。
+ * 在使用者的手機上找，找過的存起來；key 例如 s_kiyomizu。
+ */
+const CKEY = 'trip-explore-commons-v2';
+let ccache: Record<string, Photo[]> = {};
+try {
+  ccache = JSON.parse(localStorage.getItem(CKEY) ?? '{}');
+} catch {
+  ccache = {};
+}
+const csave = () => {
+  try {
+    localStorage.setItem(CKEY, JSON.stringify(ccache));
+  } catch {
+    // 存不下就算了
+  }
+};
+const cflight = new Map<string, Promise<void>>();
+const BAD = /map|logo|sign|diagram|plan|karte|地図|看板|poster|ticket|panorama/i;
+
+interface CommonsHit {
+  title: string;
+  index: number;
+  imageinfo?: { thumburl?: string; width: number; height: number; descriptionurl: string; mime: string; extmetadata?: Record<string, { value: string }> }[];
+}
+
+async function commonsSearch(q: string): Promise<Photo[]> {
+  const p = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    formatversion: '2',
+    origin: '*',
+    generator: 'search',
+    gsrnamespace: '6',
+    gsrlimit: '12',
+    gsrsearch: q,
+    prop: 'imageinfo',
+    iiprop: 'url|size|mime|extmetadata',
+    iiurlwidth: '500',
+    iiextmetadatafilter: 'Artist|LicenseShortName',
+  });
+  const r = await fetch(`https://commons.wikimedia.org/w/api.php?${p}`);
+  if (!r.ok) throw new Error(`commons ${r.status}`);
+  const j = await r.json();
+  // 維基忙線時會回錯誤訊息（不是空結果），這種不要記起來，下次再找
+  if (j.error) throw new Error(j.error.code);
+  const pages: CommonsHit[] = j.query?.pages ?? [];
+  return pages
+    .sort((a, b) => a.index - b.index)
+    .flatMap((pg) => {
+      const ii = pg.imageinfo?.[0];
+      if (!ii?.thumburl || !/jpeg|png/.test(ii.mime) || BAD.test(pg.title)) return [];
+      if (ii.width < ii.height * 1.2 || ii.width > ii.height * 2.4 || ii.width < 1200) return [];
+      const lic = ii.extmetadata?.LicenseShortName?.value ?? '';
+      if (!/^(CC BY(-SA)? [0-9.]+|CC0|Public domain)/i.test(lic)) return [];
+      const by =
+        (ii.extmetadata?.Artist?.value ?? '')
+          .replace(/<[^>]+>/g, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 40) || '未署名';
+      return [{ src: ii.thumburl, page: ii.descriptionurl, credit: `${by}（${lic}）` }];
+    });
+}
+
+/** 找照片的條件：英文名稱，景點和城市再加上座標和範圍（公里） */
+export interface CommonsQuery {
+  q: string;
+  lat?: number;
+  lng?: number;
+  km?: number;
+}
+
+async function fetchCommons(key: string, { q, lat, lng, km }: CommonsQuery) {
+  const cats = 'incategory:"Quality images|Featured pictures on Wikimedia Commons"';
+  // 先用名稱找優質照片；不夠的話，再找在這個地點附近拍的優質照片
+  let list = await commonsSearch(`${q} ${cats}`);
+  if (list.length < 4 && lat !== undefined && lng !== undefined) {
+    const more = await commonsSearch(`${cats} nearcoord:${km ?? 1}km,${lat},${lng}`);
+    list = [...list, ...more.filter((m) => !list.some((x) => x.page === m.page))];
+  }
+  ccache[key] = list.slice(0, 6);
+  csave();
+}
+
+/** 換大一點的縮圖（維基的標準尺寸） */
+export const bigger = (p: Photo): Photo => ({ ...p, src: p.src.replace(/\/500px-/, '/960px-') });
+
+/** 這些 key 的共享資源照片（還在找的是 undefined） */
+export function useCommonsPhotos(items: [string, CommonsQuery][]): Record<string, Photo[] | undefined> {
+  const on = useStore((s) => s.settings.photos);
+  const [, bump] = useState(0);
+  const sig = items.map(([k]) => k).join('|');
+  useEffect(() => {
+    if (!on) return;
+    const todo = items.filter(([k]) => !(k in ccache) && !cflight.has(k));
+    if (!todo.length) return;
+    let alive = true;
+    // 一次兩個，不要一下子對維基送太多請求
+    (async () => {
+      for (let i = 0; i < todo.length; i += 2) {
+        await Promise.all(
+          todo.slice(i, i + 2).map(([k, q]) => {
+            const p = fetchCommons(k, q)
+              .catch(() => {})
+              .finally(() => cflight.delete(k));
+            cflight.set(k, p);
+            return p;
+          }),
+        );
+        if (alive) bump((n) => n + 1);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, on]);
+  return on ? Object.fromEntries(items.map(([k]) => [k, ccache[k]])) : {};
+}

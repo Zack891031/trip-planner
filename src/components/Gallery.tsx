@@ -29,6 +29,7 @@ export function Gallery({ s, className = '' }: { s: Spot; className?: string }) 
             alt=""
             loading={k === 0 ? 'eager' : 'lazy'}
             decoding="async"
+            style={p.pos ? { objectPosition: p.pos } : undefined}
             onError={() => setBroken(new Set(broken).add(p.src))}
           />
         ))}
@@ -48,7 +49,7 @@ export function Gallery({ s, className = '' }: { s: Spot; className?: string }) 
       )}
       <figcaption>
         <a href={cur.page} target="_blank" rel="noopener">
-          照片：{cur.page.includes('commons.wikimedia') ? '維基共享資源' : '維基百科'}
+          照片：{cur.credit ?? (cur.page.includes('commons.wikimedia') ? '維基共享資源' : '維基百科')}
         </a>
       </figcaption>
     </figure>

@@ -6,6 +6,10 @@ export interface Photo {
   src: string;
   /** 照片來源的維基百科頁面，用來標示出處 */
   page: string;
+  /** 作者和授權（精選照片才有） */
+  credit?: string;
+  /** 裁切時要對準的位置（CSS object-position） */
+  pos?: string;
 }
 
 interface WikiPage {

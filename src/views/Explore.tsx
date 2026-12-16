@@ -4,7 +4,9 @@ import { ArrowRight, ChevronLeft, Heart, X } from 'lucide-react';
 import MAP from '../explore/japan-map.json';
 import { REGIONS, proj, regionById, cityById, type ExCity, type ExRegion, type ExSpot } from '../explore/data';
 import { Doodles, ExIcon } from '../explore/icons';
-import { useWikiPhotos } from '../explore/photos';
+import { bigger, useCommonsPhotos, useWikiPhotos, type CommonsQuery } from '../explore/photos';
+import SEARCH from '../explore/search.json';
+import { curated } from '../explore/curated';
 import { useStore, isSamePlace } from '../store';
 import { findGallery, type Photo } from '../photos';
 import { go, openTrip, toast } from '../ui';
@@ -21,6 +23,8 @@ import type { Spot, Status } from '../types';
 
 type Level = { region?: string; city?: string };
 type Cam = { cx: number; cy: number; w: number };
+/** 畫面上的方框：左、上、右、下 */
+type Box = [number, number, number, number];
 
 const BLOB = [
   '58% 42% 55% 45% / 50% 58% 42% 50%',
@@ -57,6 +61,10 @@ const DECOR: { id: string; x: number; y: number; w: number; h: number }[] = [
   { id: 'dc-bird', x: 479, y: 708, w: 22, h: 10 },
   { id: 'dc-cloud', x: 190, y: -53, w: 56, h: 22 },
 ];
+
+/** 城市直排標題的字級：名字越長字越小 */
+const longest = (name: string) => Math.max(...name.split('・').map((x) => x.length));
+const titleSize = (name: string) => (longest(name) <= 3 ? 38 : longest(name) <= 4 ? 32 : 28);
 
 /** 換頁再回來時停在原本的地方 */
 let lastLevel: Level = {};
@@ -152,7 +160,9 @@ export default function Explore() {
   const city = lv.city ? cityById(lv.city) : undefined;
   const level: 'japan' | 'region' | 'city' = city ? 'city' : region ? 'region' : 'japan';
   const { W, H } = size;
-  const sheetH = Math.round(level === 'japan' ? 168 : level === 'region' ? (region?.cities.length ? H * 0.5 : Math.min(300, H * 0.42)) : H * 0.6);
+  const sheetH = Math.round(
+    level === 'japan' ? 168 : level === 'region' ? (region?.cities.length ? H * (H < 640 ? 0.44 : 0.5) : Math.min(300, H * 0.42)) : H * 0.6,
+  );
 
   // 鏡頭：地圖座標 (x, y) 放在畫面 (sx, sy)，每單位 sc 像素
   const target = useMemo(() => {
@@ -171,14 +181,18 @@ export default function Explore() {
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const top = 150;
-      const bottom = H - sheetH - 40;
-      const sc = Math.min(7, (W - 190) / Math.max(1, x1 - x0), (bottom - top) / Math.max(1, y1 - y0));
-      return at((x0 + x1) / 2, (y0 + y1) / 2, sc, W / 2, (top + bottom) / 2);
+      // 右上角是地名標題，城市放在左邊一點、標題下方的空間
+      const top = 100;
+      const bottom = H - sheetH - 44;
+      const [l, r] = [70, W - 130];
+      const sc = Math.min(7, (r - l) / Math.max(1, x1 - x0), (bottom - top) / Math.max(1, y1 - y0));
+      return at((x0 + x1) / 2, (y0 + y1) / 2, sc, (l + r) / 2, (top + bottom) / 2);
     }
     if (level === 'region' && region) return at(region.at[0], region.at[1], 2.2, W / 2, (H - sheetH) / 2 + 30);
     const p = proj(city!.lng, city!.lat);
-    return at(p[0], p[1], 7, 60, Math.min(222, H - sheetH - 30));
+    // 城市點放在直排標題下面（名字長的標題比較長）
+    const titleEnd = 80 + longest(city!.name) * titleSize(city!.name) * 1.2;
+    return at(p[0], p[1], 7, 60, Math.min(Math.max(222, titleEnd + 36), H - sheetH - 24));
   }, [level, region, city, W, H, sheetH]);
 
   // 換層的時候平滑移動；只改大小時直接跳過去
@@ -230,15 +244,41 @@ export default function Explore() {
   const vy = target.cy - H / target.sc / 2;
   const scr = (x: number, y: number) => [(x - vx) * target.sc, (y - vy) * target.sc] as const;
 
-  // 照片：地方的小照片、城市照片、景點照片（日文維基百科的代表圖）
+  // 照片：先用挑過的精選照片（維基共享資源），沒有的才用日文維基百科條目的代表圖
+  const photosOn = useStore((s) => s.settings.photos);
   const titles = useMemo(() => {
-    const t = REGIONS.map((r) => r.wiki);
-    if (region) t.push(...region.cities.map((c) => c.wiki));
-    if (city) t.push(...city.spots.map((s) => s.wiki ?? s.ja));
+    const t: string[] = [];
+    const need = (key: string, wiki: string) => !curated(key).length && t.push(wiki);
+    REGIONS.forEach((r) => need(`r_${r.id}`, r.wiki));
+    region?.cities.forEach((c) => need(`c_${c.id}`, c.wiki));
+    city?.spots.forEach((sp) => need(`s_${sp.id}`, sp.wiki ?? sp.ja));
     return t;
   }, [region, city]);
   const photos = useWikiPhotos(titles);
-  const pic = (t: string) => photos[t] ?? null;
+  // 維基共享資源的優質照片（用英文名稱找）
+  const cItems = useMemo(() => {
+    const kw = SEARCH as Record<string, string>;
+    const out: [string, CommonsQuery][] = [];
+    const add = (key: string, extra?: Omit<CommonsQuery, 'q'>) => !curated(key).length && kw[key] && out.push([key, { q: kw[key], ...extra }]);
+    REGIONS.forEach((r) => add(`r_${r.id}`));
+    region?.cities.forEach((c) => add(`c_${c.id}`, { lat: c.lat, lng: c.lng, km: 3 }));
+    city?.spots.forEach((sp) =>
+      add(`s_${sp.id}`, { lat: sp.lat, lng: sp.lng, km: sp.cat === '自然' ? 2 : sp.cat === '美食' || sp.cat === '購物' ? 0.3 : 0.6 }),
+    );
+    return out;
+  }, [region, city]);
+  const commons = useCommonsPhotos(cItems);
+  const pk = (key: string, wiki: string, w: 500 | 960 = 500): Photo | null => {
+    if (!photosOn) return null;
+    const c = commons[key]?.[0];
+    return curated(key, w)[0] ?? (c ? (w === 960 ? bigger(c) : c) : null) ?? photos[wiki] ?? null;
+  };
+  const credits = (items: [string, string][]) => {
+    const ps = items.map(([k, wiki]) => pk(k, wiki)).filter((p): p is Photo => !!p);
+    const by = [...new Set(ps.filter((p) => p.credit).map((p) => p.credit))];
+    const wiki = ps.some((p) => !p.credit);
+    return [by.length ? `照片（維基共享資源）：${by.join('、')}。` : '', wiki ? '部分照片：日文維基百科各條目。' : ''].join('');
+  };
 
   const open = (patch: Level) => {
     setLv(patch);
@@ -251,6 +291,10 @@ export default function Explore() {
   const labels: {
     x: number;
     y: number;
+    ax: number;
+    ay: number;
+    dx: number;
+    dy: number;
     name: string;
     icon: ExRegion['icon'];
     tint: string;
@@ -265,12 +309,16 @@ export default function Explore() {
       dots.push({ x, y, size: 7, cls: 'r' });
       const tag = r.tags[month];
       labels.push({
-        x: x + r.off[0],
-        y: y + r.off[1],
+        x,
+        y,
+        ax: x,
+        ay: y,
+        dx: r.off[0],
+        dy: r.off[1],
         name: r.name,
         icon: r.icon,
         tint: r.tint,
-        photo: pic(r.wiki)?.src,
+        photo: pk(`r_${r.id}`, r.wiki)?.src,
         tag,
         aria: r.name + (tag ? `，${month} 月：${tag}` : ''),
         on: () => open({ region: r.id }),
@@ -282,8 +330,12 @@ export default function Explore() {
       dots.push({ x, y, size: 11, cls: 'c' });
       // 下面的卡片已經有照片，地圖標籤只放圖示
       labels.push({
-        x: x + c.off[0],
-        y: y + c.off[1],
+        x,
+        y,
+        ax: x,
+        ay: y,
+        dx: c.off[0],
+        dy: c.off[1],
         name: c.name,
         icon: c.icon,
         tint: c.tint,
@@ -295,26 +347,52 @@ export default function Explore() {
     const [x, y] = scr(...proj(city.lng, city.lat));
     dots.push({ x, y, size: 16, cls: 'me' });
   }
-  // 日本全圖的標籤跟著地圖大小縮放（位置是照 0.72 倍的地圖排的）；也不要超出畫面、不要被下面的面板蓋住
+  // 日本全圖的標籤跟著地圖大小縮放（預設位置是照 0.72 倍的地圖排的）
   const k = level === 'japan' ? Math.max(0.8, Math.min(1.15, target.sc / 0.72)) : 1;
+  const ratio = level === 'japan' ? target.sc / 0.72 : 1;
+  // 擺標籤：先試預設的位置，碰到別的標籤、城市點、標題或畫面邊緣就換位置
+  const placed: Box[] = [
+    level === 'japan' ? [14, 20, 76, 214] : [10, 10, 66, 66],
+    ...(level === 'region' && region ? [[W - 100, 8, W - 8, 44 + region.name.length * 46] as Box] : []),
+    ...dots.map((d): Box => [d.x - d.size / 2 - 2, d.y - d.size / 2 - 2, d.x + d.size / 2 + 2, d.y + d.size / 2 + 2]),
+  ];
   for (const l of labels) {
-    if (k !== 1) {
-      const a = level === 'japan' ? REGIONS.find((r) => r.name === l.name)! : null;
-      if (a) {
-        const [ax, ay] = scr(a.at[0], a.at[1]);
-        l.x = ax + a.off[0] * (target.sc / 0.72);
-        l.y = ay + a.off[1] * (target.sc / 0.72);
-      }
-    }
     const half = ((44 + l.name.length * 16 + (l.tag ? 14 + l.tag.length * 12 : 0)) / 2) * k;
-    l.x = Math.max(half + 6, Math.min(W - half - 6, l.x));
-    l.y = Math.min(l.y, H - sheetH - 8);
+    const hh = 20 * k;
+    const side = half + 10;
+    const tries: [number, number][] = [
+      [l.dx * ratio, l.dy * ratio],
+      [0, -30],
+      [0, 30],
+      [side, 0],
+      [-side, 0],
+      [side * 0.7, -28],
+      [-side * 0.7, -28],
+      [side * 0.7, 28],
+      [-side * 0.7, 28],
+      [0, -62],
+      [0, 62],
+    ];
+    const box = ([dx, dy]: [number, number]): Box => {
+      const x = Math.max(half + 6, Math.min(W - half - 6, l.ax + dx));
+      const y = Math.max(hh + 6, Math.min(H - sheetH - hh - 4, l.ay + dy));
+      return [x - half, y - hh, x + half, y + hh];
+    };
+    // 跟已經擺好的東西重疊多少面積；都會重疊就挑重疊最少的
+    const overlap = (b: Box) =>
+      placed.reduce((t, o) => t + Math.max(0, Math.min(b[2], o[2]) - Math.max(b[0], o[0])) * Math.max(0, Math.min(b[3], o[3]) - Math.max(b[1], o[1])), 0);
+    const boxes = tries.map(box);
+    const best = boxes.find((b) => !overlap(b)) ?? boxes.reduce((a, b) => (overlap(b) < overlap(a) ? b : a));
+    placed.push(best);
+    l.x = (best[0] + best[2]) / 2;
+    l.y = (best[1] + best[3]) / 2;
   }
 
   const must = spots.filter((s) => s.status === 'must').length;
   const heroH = H - sheetH + 28;
   const heroW = Math.min(290, W * 0.74);
 
+  const hero = city ? pk(`c_${city.id}`, city.wiki, 960) : null;
   const det = detail && city ? city.spots.find((s) => s.id === detail) : undefined;
 
   return (
@@ -437,7 +515,7 @@ export default function Explore() {
       )}
       {level === 'city' && city && (
         <>
-          {pic(city.wiki) && (
+          {hero && (
             <div
               key={city.id}
               className="ex-hero ex-ph ex-fade"
@@ -445,13 +523,21 @@ export default function Explore() {
               style={{
                 width: heroW,
                 height: heroH,
-                backgroundImage: `url("${pic(city.wiki)!.src}")`,
-                backgroundPosition: city.pos,
+                backgroundImage: `url("${hero.src}")`,
+                backgroundPosition: hero.pos ?? city.pos,
               }}
             />
           )}
           <div className="ex-city-title ex-fade" key={`t-${city.id}`}>
-            <h1>{city.name}</h1>
+            {/* 「富良野・美瑛」這種兩個地名的，分成兩行直排 */}
+            <h1 style={{ fontSize: titleSize(city.name) }}>
+              {city.name.split('・').map((x, i) => (
+                <span key={x}>
+                  {i > 0 && <br />}
+                  {x}
+                </span>
+              ))}
+            </h1>
             <span>{city.kana}</span>
           </div>
         </>
@@ -475,10 +561,7 @@ export default function Explore() {
                   </button>
                 ))}
               </div>
-              <p className="ex-credit">
-                地圖輪廓：地球地圖日本（國土地理院）。
-                {REGIONS.some((r) => pic(r.wiki)) && '照片：日文維基百科各條目。'}
-              </p>
+              <Credit text={`地圖輪廓：地球地圖日本（國土地理院）。${credits(REGIONS.map((r) => [`r_${r.id}`, r.wiki]))}`} />
             </div>
           )}
 
@@ -495,22 +578,26 @@ export default function Explore() {
               </div>
               {region.cities.length > 0 ? (
                 <div className="ex-cities">
-                  {region.cities.map((c, i) => (
-                    <button key={c.id} onClick={() => open({ region: region.id, city: c.id })} aria-label={`看${c.name}`}>
-                      <span
-                        className="ex-ph"
-                        style={{
-                          borderRadius: BLOB[i % BLOB.length],
-                          boxShadow: `0 0 0 4px ${c.tint}`,
-                          backgroundImage: pic(c.wiki) ? `url("${pic(c.wiki)!.src}")` : undefined,
-                        }}
-                      >
-                        {!pic(c.wiki) && <ExIcon name={c.icon} size={28} width={1.5} />}
-                      </span>
-                      <b>{c.name}</b>
-                      <small>{c.days}</small>
-                    </button>
-                  ))}
+                  {region.cities.map((c, i) => {
+                    const ph = pk(`c_${c.id}`, c.wiki);
+                    return (
+                      <button key={c.id} onClick={() => open({ region: region.id, city: c.id })} aria-label={`看${c.name}`}>
+                        <span
+                          className="ex-ph"
+                          style={{
+                            borderRadius: BLOB[i % BLOB.length],
+                            boxShadow: `0 0 0 4px ${c.tint}`,
+                            backgroundImage: ph ? `url("${ph.src}")` : undefined,
+                            backgroundPosition: ph?.pos,
+                          }}
+                        >
+                          {!ph && <ExIcon name={c.icon} size={28} width={1.5} />}
+                        </span>
+                        <b>{c.name}</b>
+                        <small>{c.days}</small>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="ex-soon">
@@ -524,7 +611,7 @@ export default function Explore() {
                   </button>
                 </div>
               )}
-              {region.cities.length > 0 && <p className="ex-credit">照片：日文維基百科各條目。</p>}
+              {region.cities.length > 0 && <Credit text={credits(region.cities.map((c) => [`c_${c.id}`, c.wiki]))} />}
             </div>
           )}
 
@@ -561,7 +648,7 @@ export default function Explore() {
                 {city.spots.map((sp, i) => {
                   const mine = findMine(spots, sp);
                   const on = mine?.status === 'must' || mine?.status === 'maybe';
-                  const ph = pic(sp.wiki ?? sp.ja);
+                  const ph = pk(`s_${sp.id}`, sp.wiki ?? sp.ja);
                   return (
                     <li key={sp.id}>
                       <button className="ex-spot" onClick={() => setDetail(sp.id)}>
@@ -592,7 +679,7 @@ export default function Explore() {
                         className={`ex-heart${on ? ' on' : ''}${mine?.status === 'maybe' ? ' maybe' : ''}`}
                         aria-pressed={on}
                         aria-label={on ? `從清單拿掉 ${sp.zh}` : `${sp.zh} 加入必去`}
-                        onClick={() => setExplore(sp, city, region, on ? null : 'must', ph)}
+                        onClick={() => setExplore(sp, city, region, on ? null : 'must', pk(`s_${sp.id}`, sp.wiki ?? sp.ja, 960))}
                       >
                         <Heart aria-hidden />
                       </button>
@@ -600,7 +687,8 @@ export default function Explore() {
                   );
                 })}
               </ul>
-              <p className="ex-credit">照片：日文維基百科各條目。門票、時間是大約的參考，出發前請看官方最新公告。</p>
+              <p className="ex-credit">門票、時間是大約的參考，出發前請看官方最新公告。</p>
+              <Credit text={credits([[`c_${city.id}`, city.wiki], ...city.spots.map((sp): [string, string] => [`s_${sp.id}`, sp.wiki ?? sp.ja])])} />
             </div>
           )}
         </div>
@@ -614,13 +702,49 @@ export default function Explore() {
         )}
       </section>
 
-      {det && city && region && <SpotSheet sp={det} city={city} region={region} photo={pic(det.wiki ?? det.ja)} onClose={() => setDetail(null)} />}
+      {det && city && region && (
+        <SpotSheet
+          sp={det}
+          city={city}
+          region={region}
+          pics={
+            !photosOn
+              ? []
+              : curated(`s_${det.id}`).length
+                ? curated(`s_${det.id}`)
+                : commons[`s_${det.id}`]?.length
+                  ? commons[`s_${det.id}`]!.map(bigger)
+                  : photos[det.wiki ?? det.ja]
+                    ? [photos[det.wiki ?? det.ja]!]
+                    : []
+          }
+          onClose={() => setDetail(null)}
+        />
+      )}
     </div>
   );
 }
 
+/** 照片、地圖來源：收起來，點開才看作者和授權 */
+function Credit({ text }: { text: string }) {
+  if (!text) return null;
+  return (
+    <details className="ex-credit">
+      <summary>照片與地圖來源</summary>
+      {text}
+    </details>
+  );
+}
+
+/** 維基共享資源的檔名（不同尺寸的縮圖算同一張） */
+const fileOf = (p: Photo) =>
+  decodeURIComponent(p.page.slice(p.page.lastIndexOf('/') + 1))
+    .replace(/^File:/, '')
+    .replace(/ /g, '_');
+
 /** 景點介紹：照片、介紹、看點、資訊、小撇步，和加入必去／可去 */
-function SpotSheet({ sp, city, region, photo, onClose }: { sp: ExSpot; city: ExCity; region: ExRegion; photo: Photo | null; onClose: () => void }) {
+function SpotSheet({ sp, city, region, pics, onClose }: { sp: ExSpot; city: ExCity; region: ExRegion; pics: Photo[]; onClose: () => void }) {
+  const photo = pics[0] ?? null;
   const spots = useStore((s) => s.spots);
   const photosOn = useStore((s) => s.settings.photos);
   const mine = findMine(spots, sp);
@@ -655,13 +779,14 @@ function SpotSheet({ sp, city, region, photo, onClose }: { sp: ExSpot; city: ExC
 
   const s: Spot = {
     ...base,
-    gallery: gallery?.length ? gallery : photo ? [photo] : [],
+    // 精選照片在前，再接附近拍的照片（同一張不重複）
+    gallery: [...pics, ...(gallery ?? []).filter((g) => !pics.some((p) => fileOf(p) === fileOf(g)))].slice(0, 12),
   };
   const pick = (st: Status | null) => {
     setExplore(sp, city, region, st, photo);
     // 已經抓到的照片一起存起來，清單上不用再找一次
     const id = findMine(useStore.getState().spots, sp)?.id;
-    if (id && gallery?.length && !findMine(useStore.getState().spots, sp)?.gallery?.length) useStore.getState().updateSpot(id, { gallery });
+    if (id && s.gallery?.length && !findMine(useStore.getState().spots, sp)?.gallery?.length) useStore.getState().updateSpot(id, { gallery: s.gallery });
   };
   const cur = mine?.status;
   const opts: [Status, string][] = [

@@ -1,4 +1,5 @@
 import type { Category } from '../types';
+import { CHUBU_CITIES, HOKKAIDO_CITIES, TOHOKU_CITIES } from './north';
 
 /**
  * 探索地圖的內建內容：地方 → 旅遊城市 → 景點。
@@ -1175,7 +1176,7 @@ export const REGIONS: ExRegion[] = [
     days: '5–8 天',
     airport: '新千歲機場 CTS',
     trip: '北海道',
-    cities: [],
+    cities: HOKKAIDO_CITIES,
   },
   {
     id: 'tohoku',
@@ -1191,7 +1192,7 @@ export const REGIONS: ExRegion[] = [
     days: '5–7 天',
     airport: '仙台機場 SDJ',
     trip: '其他',
-    cities: [],
+    cities: TOHOKU_CITIES,
   },
   {
     id: 'kanto',
@@ -1236,7 +1237,7 @@ export const REGIONS: ExRegion[] = [
     days: '5–7 天',
     airport: '中部機場 NGO',
     trip: '其他',
-    cities: [],
+    cities: CHUBU_CITIES,
   },
   {
     id: 'kansai',
