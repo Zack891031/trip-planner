@@ -23,6 +23,9 @@ import type { Spot, Status } from '../types';
 
 type Level = { region?: string; city?: string };
 type Cam = { cx: number; cy: number; w: number };
+/** 下方面板的高度：只露一點（看地圖）、一半、全開（看清單） */
+type Snap = 'peek' | 'half' | 'full';
+const SNAPS: Snap[] = ['peek', 'half', 'full'];
 /** 畫面上的方框：左、上、右、下 */
 type Box = [number, number, number, number];
 
@@ -134,6 +137,14 @@ export default function Explore() {
   const svg = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ W: 390, H: 760 });
   const [lv, setLv] = useState<Level>(lastLevel);
+  const [snap, setSnap] = useState<Snap>('half');
+  // 瀏海、動態島的高度（env(safe-area-inset-top)）
+  const satProbe = useRef<HTMLDivElement>(null);
+  const [sat, setSat] = useState(0);
+  // 畫面上固定的按鈕和標題（返回、地名），地圖標籤要避開
+  const [avoid, setAvoid] = useState<Box[] | null>(null);
+  const sheet = useRef<HTMLElement>(null);
+  const dragH = useRef<number | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const trip = useStore((s) => s.trip);
   const spots = useStore((s) => s.spots);
@@ -149,7 +160,10 @@ export default function Explore() {
   useLayoutEffect(() => {
     const el = stage.current;
     if (!el) return;
-    const on = () => setSize({ W: el.clientWidth || 390, H: el.clientHeight || 760 });
+    const on = () => {
+      setSize({ W: el.clientWidth || 390, H: el.clientHeight || 760 });
+      setSat(satProbe.current?.offsetHeight ?? 0);
+    };
     on();
     const ro = new ResizeObserver(on);
     ro.observe(el);
@@ -160,9 +174,22 @@ export default function Explore() {
   const city = lv.city ? cityById(lv.city) : undefined;
   const level: 'japan' | 'region' | 'city' = city ? 'city' : region ? 'region' : 'japan';
   const { W, H } = size;
-  const sheetH = Math.round(
-    level === 'japan' ? 168 : level === 'region' ? (region?.cities.length ? H * (H < 640 ? 0.44 : 0.5) : Math.min(300, H * 0.42)) : H * 0.6,
+  const halfH = Math.round(
+    level === 'japan' ? 168 : level === 'region' ? (region?.cities.length ? H * (H < 640 ? 0.42 : 0.46) : Math.min(300, H * 0.42)) : H * 0.6,
   );
+  // 地方、城市的面板可以上下拉：往上拉清單變全頁，往下拉只看地圖
+  const canSnap = level !== 'japan';
+  const peekH = Math.min(150, halfH);
+  // 全開時頂端留一條，返回鍵還按得到
+  const fullH = Math.max(halfH, H - sat - 72);
+  const sheetH = !canSnap ? halfH : snap === 'peek' ? peekH : snap === 'full' ? fullH : halfH;
+  // 地圖、標籤照「沒全開」的面板高度排（全開時地圖被蓋住，不用重排）
+  const mapH = snap === 'full' ? halfH : sheetH;
+  // 拖拉的事件處理讀這裡（不用每次重新掛事件）
+  const live = useRef({ snap, sheetH, stops: [peekH, halfH, fullH], canSnap });
+  useLayoutEffect(() => {
+    live.current = { snap, sheetH, stops: [peekH, halfH, fullH], canSnap };
+  }, [snap, sheetH, peekH, halfH, fullH, canSnap]);
 
   // 鏡頭：地圖座標 (x, y) 放在畫面 (sx, sy)，每單位 sc 像素
   const target = useMemo(() => {
@@ -171,9 +198,10 @@ export default function Explore() {
       return { cx: x - sx / sc + w / 2, cy: y - sy / sc + H / sc / 2, w, sc };
     };
     if (level === 'japan') {
-      const sc = Math.min((W + 28) / VW, (H - sheetH - 70) / VH);
-      const free = H - sheetH - VH * sc;
-      const top = free > 200 ? free / 2 + 30 : Math.max(40, Math.min(100, free + 14));
+      // 四周留邊，整張日本都在畫面裡（不貼著螢幕邊緣）
+      const sc = Math.min((W - 44) / VW, (H - mapH - sat - 96) / VH);
+      const free = H - mapH - VH * sc;
+      const top = free > 200 ? free / 2 + 30 : Math.max(sat + 40, Math.min(sat + 100, free - 20));
       return at(VX, VY, sc, (W - VW * sc) / 2, top);
     }
     if (level === 'region' && region && region.cities.length) {
@@ -182,18 +210,19 @@ export default function Explore() {
       const ys = pts.map((p) => p[1]);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       // 右上角是地名標題，城市放在左邊一點、標題下方的空間
-      const top = 100;
-      const bottom = H - sheetH - 44;
+      const top = sat + 88;
+      // 下緣多留一點，最下面的城市標籤可以放在點的下方
+      const bottom = H - mapH - 66;
       const [l, r] = [70, W - 130];
       const sc = Math.min(7, (r - l) / Math.max(1, x1 - x0), (bottom - top) / Math.max(1, y1 - y0));
       return at((x0 + x1) / 2, (y0 + y1) / 2, sc, (l + r) / 2, (top + bottom) / 2);
     }
-    if (level === 'region' && region) return at(region.at[0], region.at[1], 2.2, W / 2, (H - sheetH) / 2 + 30);
+    if (level === 'region' && region) return at(region.at[0], region.at[1], 2.2, W / 2, (H - mapH) / 2 + 30);
     const p = mapXY(city!.lng, city!.lat);
     // 城市點放在直排標題下面（名字長的標題比較長）
-    const titleEnd = 80 + longest(city!.name) * titleSize(city!.name) * 1.2;
-    return at(p[0], p[1], 7, 60, Math.min(Math.max(222, titleEnd + 36), H - sheetH - 24));
-  }, [level, region, city, W, H, sheetH]);
+    const titleEnd = sat + 80 + longest(city!.name) * titleSize(city!.name) * 1.2;
+    return at(p[0], p[1], 7, 60, Math.min(Math.max(222, titleEnd + 36), H - mapH - 24));
+  }, [level, region, city, W, H, mapH, sat]);
 
   // 換層的時候平滑移動；只改大小時直接跳過去
   const cam = useRef<Cam | null>(null);
@@ -205,7 +234,7 @@ export default function Explore() {
       const h = (c.w * H) / W;
       el.setAttribute('viewBox', `${(c.cx - c.w / 2).toFixed(3)} ${(c.cy - h / 2).toFixed(3)} ${c.w.toFixed(3)} ${h.toFixed(3)}`);
     };
-    const key = `${lv.region}/${lv.city}`;
+    const key = `${lv.region}/${lv.city}/${snap === 'peek'}`;
     const from = cam.current;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!from || key === lastKey.current || reduce) {
@@ -238,7 +267,107 @@ export default function Explore() {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, lv.region, lv.city, W, H]);
+  }, [target, lv.region, lv.city, snap, W, H]);
+
+  // 量返回鍵、地名標題實際在畫面上的位置（有瀏海時會往下），標籤才不會壓到
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const o = el.getBoundingClientRect();
+    const boxes = [...el.querySelectorAll('.ex-back, .ex-place, .ex-title, .ex-city-title')].map((n): Box => {
+      const r = n.getBoundingClientRect();
+      return [Math.round(r.left - o.left - 6), Math.round(r.top - o.top - 6), Math.round(r.right - o.left + 6), Math.round(r.bottom - o.top + 6)];
+    });
+    setAvoid((prev) => (JSON.stringify(prev) === JSON.stringify(boxes) ? prev : boxes));
+  }, [level, lv.region, lv.city, W, H, sat]);
+
+  // 拉面板：還沒全開時上下滑都是拉面板；全開時清單捲到最上面再往下拉，才收起來
+  useEffect(() => {
+    const el = sheet.current;
+    const scroller = el?.querySelector<HTMLElement>('.ex-scroll');
+    if (!el || !scroller) return;
+    let st: { x: number; y: number; h: number; mode: '' | 'drag' | 'scroll'; lastY: number; lastT: number; v: number } | null = null;
+    const down = (e: TouchEvent) => {
+      if (!live.current.canSnap || e.touches.length !== 1) {
+        st = null;
+        return;
+      }
+      const t = e.touches[0];
+      st = { x: t.clientX, y: t.clientY, h: live.current.sheetH, mode: '', lastY: t.clientY, lastT: e.timeStamp, v: 0 };
+    };
+    const move = (e: TouchEvent) => {
+      if (!st) return;
+      const t = e.touches[0];
+      const dy = t.clientY - st.y;
+      if (!st.mode) {
+        if (Math.abs(dy) < 6 && Math.abs(t.clientX - st.x) < 6) return;
+        const vertical = Math.abs(dy) > Math.abs(t.clientX - st.x);
+        const full = live.current.snap === 'full';
+        st.mode = vertical && (!full || (dy > 0 && scroller.scrollTop <= 0)) ? 'drag' : 'scroll';
+        if (st.mode === 'drag') el.classList.add('dragging');
+      }
+      if (st.mode !== 'drag') return;
+      e.preventDefault();
+      const [lo, , hi] = live.current.stops;
+      let h = st.h - dy;
+      // 超過最高、最低的地方會變重，像橡皮筋
+      if (h > hi) h = hi + (h - hi) * 0.2;
+      if (h < lo) h = lo - (lo - h) * 0.2;
+      dragH.current = h;
+      el.style.height = `${h}px`;
+      const dt = e.timeStamp - st.lastT;
+      if (dt > 0) st.v = ((t.clientY - st.lastY) / dt) * 0.7 + st.v * 0.3;
+      st.lastY = t.clientY;
+      st.lastT = e.timeStamp;
+    };
+    const up = () => {
+      if (st?.mode === 'drag') {
+        const hs = live.current.stops;
+        const h = dragH.current ?? st.h;
+        const cur = SNAPS.indexOf(live.current.snap);
+        // 快速滑一下：往那個方向走一格；慢慢拉：停在最近的高度
+        const i =
+          Math.abs(st.v) > 0.35
+            ? st.v < 0
+              ? Math.min(2, cur + 1)
+              : Math.max(0, cur - 1)
+            : hs.reduce((b, x, k) => (Math.abs(x - h) < Math.abs(hs[b] - h) ? k : b), 0);
+        dragH.current = null;
+        el.classList.remove('dragging');
+        el.style.height = `${hs[i]}px`;
+        if (SNAPS[i] !== 'full') scroller.scrollTop = 0;
+        setSnap(SNAPS[i]);
+      }
+      st = null;
+    };
+    // 電腦用滑鼠滾輪：往下滾展開，在最上面往上滾收起來
+    let lock = 0;
+    const wheel = (e: WheelEvent) => {
+      const { canSnap: on, snap: now } = live.current;
+      if (!on || Math.abs(e.deltaY) < 4 || e.timeStamp < lock) return;
+      const cur = SNAPS.indexOf(now);
+      if (e.deltaY > 0 && now !== 'full') {
+        e.preventDefault();
+        setSnap(SNAPS[cur + 1]);
+      } else if (e.deltaY < 0 && now !== 'peek' && scroller.scrollTop <= 0) {
+        e.preventDefault();
+        setSnap(SNAPS[cur - 1]);
+      } else return;
+      lock = e.timeStamp + 450;
+    };
+    el.addEventListener('touchstart', down, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', up);
+    el.addEventListener('touchcancel', up);
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', down);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', up);
+      el.removeEventListener('touchcancel', up);
+      el.removeEventListener('wheel', wheel);
+    };
+  }, []);
 
   const vx = target.cx - target.w / 2;
   const vy = target.cy - H / target.sc / 2;
@@ -282,6 +411,7 @@ export default function Explore() {
 
   const open = (patch: Level) => {
     setLv(patch);
+    setSnap('half');
     document.querySelector('.ex-scroll')?.scrollTo({ top: 0 });
   };
   const back = () => open(city ? { region: lv.region } : {});
@@ -348,16 +478,20 @@ export default function Explore() {
     dots.push({ x, y, size: 16, cls: 'me' });
   }
   // 日本全圖的標籤跟著地圖大小縮放（預設位置是照 0.72 倍的地圖排的）
-  const k = level === 'japan' ? Math.max(0.8, Math.min(1.15, target.sc / 0.72)) : 1;
+  // 地方的城市標籤：矮螢幕（iPhone SE）、地圖區比較擠時縮小一點
+  const k =
+    level === 'japan' ? Math.max(0.8, Math.min(1.15, target.sc / 0.72)) : level === 'region' && H - mapH - sat < 360 ? 0.86 : 1;
   const ratio = level === 'japan' ? target.sc / 0.72 : 1;
   // 擺標籤：先試預設的位置，碰到別的標籤、城市點、標題或畫面邊緣就換位置
   const placed: Box[] = [
-    level === 'japan' ? [14, 20, 76, 214] : [10, 10, 66, 66],
-    ...(level === 'region' && region ? [[W - 100, 8, W - 8, 44 + region.name.length * 46] as Box] : []),
+    ...(avoid ??
+      (level === 'japan'
+        ? [[14, sat + 20, 76, sat + 214] as Box]
+        : [[10, sat + 10, 66, sat + 66] as Box, ...(level === 'region' && region ? [[W - 100, sat + 8, W - 8, sat + 150] as Box] : [])])),
     ...dots.map((d): Box => [d.x - d.size / 2 - 2, d.y - d.size / 2 - 2, d.x + d.size / 2 + 2, d.y + d.size / 2 + 2]),
   ];
   for (const l of labels) {
-    const half = ((44 + l.name.length * 16 + (l.tag ? 14 + l.tag.length * 12 : 0)) / 2) * k;
+    const half = ((52 + l.name.length * 16 + (l.tag ? 14 + l.tag.length * 12 : 0)) / 2) * k;
     const hh = 20 * k;
     const side = half + 10;
     const tries: [number, number][] = [
@@ -372,15 +506,21 @@ export default function Explore() {
       [-side * 0.7, 28],
       [0, -62],
       [0, 62],
+      [side * 1.2, -50],
+      [-side * 1.2, -50],
     ];
     const box = ([dx, dy]: [number, number]): Box => {
       const x = Math.max(half + 6, Math.min(W - half - 6, l.ax + dx));
-      const y = Math.max(hh + 6, Math.min(H - sheetH - hh - 4, l.ay + dy));
+      const y = Math.max(sat + hh + 6, Math.min(H - mapH - hh - 4, l.ay + dy));
       return [x - half, y - hh, x + half, y + hh];
     };
     // 跟已經擺好的東西重疊多少面積；都會重疊就挑重疊最少的
+    // 標籤之間至少留 4px
     const overlap = (b: Box) =>
-      placed.reduce((t, o) => t + Math.max(0, Math.min(b[2], o[2]) - Math.max(b[0], o[0])) * Math.max(0, Math.min(b[3], o[3]) - Math.max(b[1], o[1])), 0);
+      placed.reduce(
+        (t, o) => t + Math.max(0, Math.min(b[2] + 4, o[2]) - Math.max(b[0] - 4, o[0])) * Math.max(0, Math.min(b[3] + 2, o[3]) - Math.max(b[1] - 2, o[1])),
+        0,
+      );
     const boxes = tries.map(box);
     const best = boxes.find((b) => !overlap(b)) ?? boxes.reduce((a, b) => (overlap(b) < overlap(a) ? b : a));
     placed.push(best);
@@ -389,14 +529,15 @@ export default function Explore() {
   }
 
   const must = spots.filter((s) => s.status === 'must').length;
-  const heroH = H - sheetH + 28;
+  const heroH = H - mapH + 28;
   const heroW = Math.min(290, W * 0.74);
 
   const hero = city ? pk(`c_${city.id}`, city.wiki, 960) : null;
   const det = detail && city ? city.spots.find((s) => s.id === detail) : undefined;
 
   return (
-    <div className="explore" ref={stage} data-level={level}>
+    <div className="explore" ref={stage} data-level={level} data-snap={canSnap ? snap : undefined}>
+      <div className="ex-sat" ref={satProbe} aria-hidden />
       <Doodles />
       <svg ref={svg} className="ex-map" aria-hidden width={W} height={H}>
         <defs>
@@ -543,10 +684,30 @@ export default function Explore() {
         </>
       )}
 
-      <section className="ex-sheet" style={{ height: sheetH }} aria-label={level === 'japan' ? '選擇地方' : (city ?? region)?.name}>
+      {canSnap && (
+        <div className="ex-mini" aria-hidden>
+          {(city ?? region)?.name}
+        </div>
+      )}
+      <section
+        ref={sheet}
+        className="ex-sheet"
+        style={{ height: sheetH }}
+        aria-label={level === 'japan' ? '選擇地方' : (city ?? region)?.name}
+      >
         <svg className="ex-wave-top" viewBox="0 0 390 22" preserveAspectRatio="none" aria-hidden>
           <path d="M0 22V12C40 2 80 2 120 10s80 10 125 2 95-12 145 0V22z" />
         </svg>
+        {canSnap && (
+          <button
+            className="ex-grip"
+            aria-label={snap === 'full' ? '收起清單，看地圖' : '展開清單'}
+            aria-expanded={snap === 'full'}
+            onClick={() => setSnap(snap === 'full' ? 'half' : 'full')}
+          >
+            <i />
+          </button>
+        )}
         <div className="ex-scroll">
           {level === 'japan' && (
             <div className="ex-stack">
