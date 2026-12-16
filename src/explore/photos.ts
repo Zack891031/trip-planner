@@ -89,7 +89,7 @@ export function useWikiPhotos(titles: string[]): Record<string, Photo | null | u
  * 維基共享資源的「優質圖片」「精選圖片」：用英文名稱搜尋，只要橫式、可以標示作者的授權。
  * 在使用者的手機上找，找過的存起來；key 例如 s_kiyomizu。
  */
-const CKEY = 'trip-explore-commons-v2';
+const CKEY = 'trip-explore-commons-v3';
 let ccache: Record<string, Photo[]> = {};
 try {
   ccache = JSON.parse(localStorage.getItem(CKEY) ?? '{}');
@@ -161,12 +161,12 @@ export interface CommonsQuery {
 
 async function fetchCommons(key: string, { q, lat, lng, km }: CommonsQuery) {
   const cats = 'incategory:"Quality images|Featured pictures on Wikimedia Commons"';
-  // 先用名稱找優質照片；不夠的話，再找在這個地點附近拍的優質照片
+  // 1. 用名稱找優質照片 2. 不夠的話，用名稱找一般照片（比較對題）
+  // 3. 還是沒有，才找這個地點附近拍的優質照片（附近的照片可能拍到別的東西，所以放最後）
   let list = await commonsSearch(`${q} ${cats}`);
-  if (list.length < 4 && lat !== undefined && lng !== undefined) {
-    const more = await commonsSearch(`${cats} nearcoord:${km ?? 1}km,${lat},${lng}`);
-    list = [...list, ...more.filter((m) => !list.some((x) => x.page === m.page))];
-  }
+  const add = (more: Photo[]) => (list = [...list, ...more.filter((m) => !list.some((x) => x.page === m.page))]);
+  if (list.length < 4) add(await commonsSearch(`"${q}"`));
+  if (!list.length && lat !== undefined && lng !== undefined) add(await commonsSearch(`${cats} nearcoord:${km ?? 1}km,${lat},${lng}`));
   ccache[key] = list.slice(0, 6);
   csave();
 }
