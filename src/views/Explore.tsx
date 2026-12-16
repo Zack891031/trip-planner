@@ -199,19 +199,21 @@ export default function Explore() {
   const halfH = Math.round(
     level === 'japan' ? 168 : level === 'region' ? (region?.cities.length ? H * (H < 640 ? 0.42 : 0.46) : Math.min(300, H * 0.42)) : H * 0.6,
   );
-  // 地方、城市的面板可以上下拉：往上拉清單變全頁，往下拉只看地圖
+  // 地方、城市的面板可以上下拉：往上拉清單變全頁；地方頁往下拉只看地圖
   const canSnap = level !== 'japan';
+  // 城市頁不能往下拉（地圖沒有更多東西可看，照片也會被壓扁），最低就是一半
+  const low = level === 'city' ? 1 : 0;
   const peekH = Math.min(150, halfH);
   // 全開時頂端留一條，返回鍵還按得到
   const fullH = Math.max(halfH, H - sat - 72);
-  const sheetH = !canSnap ? halfH : snap === 'peek' ? peekH : snap === 'full' ? fullH : halfH;
+  const sheetH = !canSnap ? halfH : snap === 'peek' && !low ? peekH : snap === 'full' ? fullH : halfH;
   // 地圖、標籤照「沒全開」的面板高度排（全開時地圖被蓋住，不用重排）
   const mapH = snap === 'full' ? halfH : sheetH;
   // 拖拉的事件處理讀這裡（不用每次重新掛事件）
-  const live = useRef({ snap, sheetH, stops: [peekH, halfH, fullH], canSnap });
+  const live = useRef({ snap, sheetH, stops: [peekH, halfH, fullH], canSnap, low });
   useLayoutEffect(() => {
-    live.current = { snap, sheetH, stops: [peekH, halfH, fullH], canSnap };
-  }, [snap, sheetH, peekH, halfH, fullH, canSnap]);
+    live.current = { snap, sheetH, stops: [peekH, halfH, fullH], canSnap, low };
+  }, [snap, sheetH, peekH, halfH, fullH, canSnap, low]);
 
   // 鏡頭：地圖座標 (x, y) 放在畫面 (sx, sy)，每單位 sc 像素
   const target = useMemo(() => {
@@ -330,7 +332,8 @@ export default function Explore() {
       }
       if (st.mode !== 'drag') return;
       e.preventDefault();
-      const [lo, , hi] = live.current.stops;
+      const lo = live.current.stops[live.current.low];
+      const hi = live.current.stops[2];
       let h = st.h - dy;
       // 超過最高、最低的地方會變重，像橡皮筋
       if (h > hi) h = hi + (h - hi) * 0.2;
@@ -348,12 +351,13 @@ export default function Explore() {
         const h = dragH.current ?? st.h;
         const cur = SNAPS.indexOf(live.current.snap);
         // 快速滑一下：往那個方向走一格；慢慢拉：停在最近的高度
+        const low = live.current.low;
         const i =
           Math.abs(st.v) > 0.35
             ? st.v < 0
               ? Math.min(2, cur + 1)
-              : Math.max(0, cur - 1)
-            : hs.reduce((b, x, k) => (Math.abs(x - h) < Math.abs(hs[b] - h) ? k : b), 0);
+              : Math.max(low, cur - 1)
+            : hs.reduce((b, x, k) => (k >= low && Math.abs(x - h) < Math.abs(hs[b] - h) ? k : b), low);
         dragH.current = null;
         el.classList.remove('dragging');
         el.style.height = `${hs[i]}px`;
@@ -365,13 +369,13 @@ export default function Explore() {
     // 電腦用滑鼠滾輪：往下滾展開，在最上面往上滾收起來
     let lock = 0;
     const wheel = (e: WheelEvent) => {
-      const { canSnap: on, snap: now } = live.current;
+      const { canSnap: on, snap: now, low } = live.current;
       if (!on || Math.abs(e.deltaY) < 4 || e.timeStamp < lock) return;
       const cur = SNAPS.indexOf(now);
       if (e.deltaY > 0 && now !== 'full') {
         e.preventDefault();
         setSnap(SNAPS[cur + 1]);
-      } else if (e.deltaY < 0 && now !== 'peek' && scroller.scrollTop <= 0) {
+      } else if (e.deltaY < 0 && SNAPS.indexOf(now) > low && scroller.scrollTop <= 0) {
         e.preventDefault();
         setSnap(SNAPS[cur - 1]);
       } else return;
