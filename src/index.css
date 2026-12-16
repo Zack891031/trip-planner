@@ -525,8 +525,12 @@ legend { font-size: 14px; color: var(--sub); padding: 0 4px; }
 .g-track::-webkit-scrollbar { display: none; }
 .g-track img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; scroll-snap-align: center; display: block; }
 .g-count { position: absolute; left: 10px; bottom: 10px; font: 600 13px var(--num); color: #fff; background: #000000a0; padding: 1px 8px; border-radius: 99px; }
-.gallery figcaption { position: absolute; right: 8px; bottom: 8px; }
+.gallery figcaption { position: absolute; right: 2px; bottom: 2px; display: flex; flex-direction: row-reverse; align-items: center; }
 .gallery figcaption a { font-size: 12px; color: #fff; background: #000000a0; padding: 2px 8px; border-radius: 99px; text-decoration: none; }
+/* 照片來源：平常只有一個淡淡的小 i（點的範圍 36px，看起來只有 20px） */
+.g-credit { min-height: 36px; min-width: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; display: grid; place-items: center; opacity: .7; }
+.g-credit svg.lucide { width: 20px; height: 20px; padding: 3px; border-radius: 50%; background: #00000059; stroke-width: 2.25; }
+.g-credit[aria-expanded='true'] { opacity: 1; }
 .g-nav { position: absolute; top: 50%; transform: translateY(-50%); min-height: 36px; min-width: 36px; padding: 0; border-radius: 50%; border: 0; background: #ffffffd9; color: #1e2229; box-shadow: 0 1px 4px #0004; }
 .g-nav:disabled { display: none; }
 .g-nav.prev { left: 8px; } .g-nav.next { right: 8px; }
@@ -1020,6 +1024,9 @@ button.ex-heart.maybe { background: #fbefd2; border-color: #ecd49a; color: #c790
 @media (min-width: 900px) { .ex-detail-wrap { align-items: center; } .ex-detail { border-radius: 26px; max-height: calc(100dvh - 60px); } }
 .ex-detail-body { overflow-y: auto; padding: 0 20px 18px; display: grid; gap: 14px; overscroll-behavior: contain; }
 .ex-gallery { margin: 0 -20px; height: min(280px, 38dvh); border-radius: 0 0 40% 60% / 0 0 28px 40px; }
+/* 探索的大照片底部是弧形，右下角會被裁掉，小 i 改放左上角（右上角是關閉） */
+.ex-gallery figcaption { top: 2px; bottom: auto; left: 2px; right: auto; flex-direction: row; }
+.ex-gallery .g-count { bottom: 30px; left: 14px; }
 button.ex-close { position: absolute; right: 12px; top: 12px; z-index: 3; width: 42px; height: 42px; padding: 0; border-radius: 50%; border: 0; background: #fbf9f3e6; color: #2f4550; box-shadow: 0 2px 10px #0002; }
 .ex-dhead { display: grid; gap: 2px; padding-top: 2px; }
 .ex-dhead h2 { font-size: 26px; font-weight: 700; }

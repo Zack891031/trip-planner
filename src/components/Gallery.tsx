@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import type { Spot } from '../types';
 
 /** 可以左右滑的照片；載入失敗的照片自動略過 */
 export function Gallery({ s, className = '' }: { s: Spot; className?: string }) {
   const [broken, setBroken] = useState<Set<string>>(new Set());
   const [at, setAt] = useState(0);
+  const [credit, setCredit] = useState(false);
   const track = useRef<HTMLDivElement>(null);
   const all = s.gallery?.length ? s.gallery : s.photo ? [s.photo] : [];
   const pics = all.filter((p) => !broken.has(p.src));
@@ -47,10 +48,16 @@ export function Gallery({ s, className = '' }: { s: Spot; className?: string }) 
           </span>
         </>
       )}
+      {/* 作者和授權收成角落的小 i，點了才展開，不擋照片 */}
       <figcaption>
-        <a href={cur.page} target="_blank" rel="noopener">
-          照片：{cur.credit ?? (cur.page.includes('commons.wikimedia') ? '維基共享資源' : '維基百科')}
-        </a>
+        <button className="g-credit" aria-label="照片來源" aria-expanded={credit} onClick={() => setCredit(!credit)}>
+          <Info aria-hidden />
+        </button>
+        {credit && (
+          <a href={cur.page} target="_blank" rel="noopener">
+            照片：{cur.credit ?? (cur.page.includes('commons.wikimedia') ? '維基共享資源' : '維基百科')}
+          </a>
+        )}
       </figcaption>
     </figure>
   );
