@@ -16,10 +16,12 @@
 //   WEB_DIR            有設的話順便提供網頁檔案（用 Cloudflare Tunnel、沒有 Nginx 時）
 //   IP_HEADER          從哪個 header 拿朋友的真實 IP：Cloudflare Tunnel 用 cf-connecting-ip，
 //                      Nginx 用 x-real-ip（預設）。用來擋一直猜密碼的人。
+//   MIN_SHARE          「大家也去」至少幾個人收藏才顯示，預設 2
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { createReadStream, mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
+import { createPlaces } from './places.mjs';
 
 const KEY = process.env.ANTHROPIC_API_KEY;
 const PORT = Number(process.env.PORT || 8787);
@@ -54,6 +56,7 @@ if (!KEY) {
 mkdirSync(DATA_DIR, { recursive: true });
 const USERS_FILE = join(DATA_DIR, 'users.json');
 const USAGE_FILE = join(DATA_DIR, 'usage.json');
+const places = createPlaces(DATA_DIR, Math.max(1, Number(process.env.MIN_SHARE || 2)));
 
 const hashPassword = (pw) => createHash('sha256').update(pw.trim()).digest('hex');
 
@@ -252,6 +255,32 @@ const server = createServer(async (req, res) => {
       if (!user) return;
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(status(user)));
+    }
+    // 大家收藏的地點：PUT 整份換掉自己的清單，GET 拿合併後的（只有地點，沒有是誰收藏的）
+    if (path === '/places' && (req.method === 'GET' || req.method === 'PUT')) {
+      const user = auth(req, res);
+      if (!user) return;
+      if (req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        return res.end(JSON.stringify({ places: places.shared() }));
+      }
+      if (!rateOk(user.name)) return fail(res, 429, '太頻繁了，等一分鐘再試');
+      let body;
+      try {
+        const text = await readBody(req);
+        if (text.length > 2 * 1024 * 1024) throw new Error('too_large');
+        body = JSON.parse(text);
+      } catch (e) {
+        return fail(res, e.message === 'too_large' ? 413 : 400, e.message === 'too_large' ? '內容太大' : '格式不對');
+      }
+      let saved;
+      try {
+        saved = places.put(user.name, body?.places);
+      } catch {
+        return fail(res, 400, '格式不對');
+      }
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ saved }));
     }
     if (req.method === 'POST' && path === '/v1/messages') {
       const user = auth(req, res);

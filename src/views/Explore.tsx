@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, ChevronLeft, Heart, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, Heart, Search, X } from 'lucide-react';
 import MAP from '../explore/japan-map.json';
 import { REGIONS, mapXY, proj, regionById, cityById, type ExCity, type ExRegion, type ExSpot } from '../explore/data';
 import { Doodles, ExIcon } from '../explore/icons';
@@ -9,7 +9,10 @@ import SEARCH from '../explore/search.json';
 import { curated } from '../explore/curated';
 import { useStore, isSamePlace } from '../store';
 import { findGallery, type Photo } from '../photos';
-import { go, openTrip, toast } from '../ui';
+import { go, openTrip, toast, useUI } from '../ui';
+import { cityOf, spotToEx } from '../explore/where';
+import { refreshShared, sharedToSpot, useShared, type SharedPlace } from '../shared';
+import { ExploreSearch, type Hit } from '../explore/Search';
 import { goPlan } from '../actions';
 import { dayInfos } from '../plan/time';
 import { Facts, Highlights, MapActions, Tips } from '../components/SpotInfo';
@@ -22,6 +25,9 @@ import type { Spot, Status } from '../types';
  */
 
 type Level = { region?: string; city?: string };
+type Base = Omit<Spot, 'id' | 'createdAt' | 'status'>;
+/** 不是內建的景點介紹（自己收藏的、大家收藏的、搜尋到的） */
+type Extra = { sp: ExSpot; city: Pick<ExCity, 'name'>; region?: ExRegion; pics: Photo[]; base: Base };
 type Cam = { cx: number; cy: number; w: number };
 /** 下方面板的高度：只露一點（看地圖）、一半、全開（看清單） */
 type Snap = 'peek' | 'half' | 'full';
@@ -75,7 +81,7 @@ let lastLevel: Level = {};
 const nextMonth = () => ((new Date().getMonth() + 1) % 12) + 1;
 
 /** 內建景點 → App 的景點資料 */
-function toSpot(sp: ExSpot, city: ExCity, photo: Photo | null | undefined): Omit<Spot, 'id' | 'createdAt' | 'status'> {
+function toSpot(sp: ExSpot, city: Pick<ExCity, 'name'>, photo: Photo | null | undefined): Base {
   return {
     nameZh: sp.zh,
     nameJa: sp.ja,
@@ -105,17 +111,24 @@ function toSpot(sp: ExSpot, city: ExCity, photo: Photo | null | undefined): Omit
 const findMine = (spots: Spot[], sp: ExSpot) => spots.find((s) => isSamePlace(s, { nameJa: sp.ja, nameZh: sp.zh, lat: sp.lat, lng: sp.lng }));
 
 /** 設定這個景點的分類；null = 拿掉（從探索加的、還沒排進行程就直接刪掉） */
-function setExplore(sp: ExSpot, city: ExCity, region: ExRegion, status: Status | null, photo: Photo | null | undefined) {
+function setExplore(
+  sp: ExSpot,
+  city: Pick<ExCity, 'name'>,
+  region: Pick<ExRegion, 'trip'> | undefined,
+  status: Status | null,
+  photo: Photo | null | undefined,
+  base?: Base,
+) {
   const st = useStore.getState();
   const mine = findMine(st.spots, sp);
   const prev = mine ? { ...mine } : null;
   const inPlan = (id: string) => !!st.plan?.days.some((d) => d.includes(id));
   let id = mine?.id;
   if (status) {
-    id = st.addExplore(toSpot(sp, city, photo), status);
-    if (!st.trip.region) st.setTrip({ region: region.trip });
+    id = st.addExplore(base ?? toSpot(sp, city, photo), status);
+    if (!st.trip.region && region) st.setTrip({ region: region.trip });
   } else if (mine) {
-    if (mine.source === 'explore' && !inPlan(mine.id)) st.removeSpot(mine.id);
+    if ((mine.source === 'explore' || mine.source === 'search') && !inPlan(mine.id)) st.removeSpot(mine.id);
     else st.setStatus(mine.id, 'skip');
   }
   const undo = () => {
@@ -145,7 +158,16 @@ export default function Explore() {
   const [avoid, setAvoid] = useState<Box[] | null>(null);
   const sheet = useRef<HTMLElement>(null);
   const dragH = useRef<number | null>(null);
-  const [detail, setDetail] = useState<string | null>(null);
+  /** 景點介紹：內建景點的 id，或其他景點 */
+  const [detail, setDetail] = useState<string | Extra | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [allShared, setAllShared] = useState(false);
+  const [catPick, setCatPick] = useState<string | null>(null);
+  const server = useUI((s) => s.server);
+  const shared = useShared((s) => s.places);
+  useEffect(() => {
+    refreshShared();
+  }, [server]);
   const trip = useStore((s) => s.trip);
   const spots = useStore((s) => s.spots);
   const first = dayInfos(trip)[0]?.date;
@@ -274,7 +296,7 @@ export default function Explore() {
     const el = stage.current;
     if (!el) return;
     const o = el.getBoundingClientRect();
-    const boxes = [...el.querySelectorAll('.ex-back, .ex-place, .ex-title, .ex-city-title')].map((n): Box => {
+    const boxes = [...el.querySelectorAll('.ex-back, .ex-find, .ex-place, .ex-title, .ex-city-title')].map((n): Box => {
       const r = n.getBoundingClientRect();
       return [Math.round(r.left - o.left - 6), Math.round(r.top - o.top - 6), Math.round(r.right - o.left + 6), Math.round(r.bottom - o.top + 6)];
     });
@@ -412,6 +434,8 @@ export default function Explore() {
   const open = (patch: Level) => {
     setLv(patch);
     setSnap('half');
+    setAllShared(false);
+    setCatPick(null);
     document.querySelector('.ex-scroll')?.scrollTo({ top: 0 });
   };
   const back = () => open(city ? { region: lv.region } : {});
@@ -483,14 +507,20 @@ export default function Explore() {
     level === 'japan' ? Math.max(0.8, Math.min(1.15, target.sc / 0.72)) : level === 'region' && H - mapH - sat < 360 ? 0.86 : 1;
   const ratio = level === 'japan' ? target.sc / 0.72 : 1;
   // 擺標籤：先試預設的位置，碰到別的標籤、城市點、標題或畫面邊緣就換位置
-  const placed: Box[] = [
+  const fixed: Box[] = [
     ...(avoid ??
       (level === 'japan'
         ? [[14, sat + 20, 76, sat + 214] as Box]
         : [[10, sat + 10, 66, sat + 66] as Box, ...(level === 'region' && region ? [[W - 100, sat + 8, W - 8, sat + 150] as Box] : [])])),
     ...dots.map((d): Box => [d.x - d.size / 2 - 2, d.y - d.size / 2 - 2, d.x + d.size / 2 + 2, d.y + d.size / 2 + 2]),
   ];
-  for (const l of labels) {
+  // 跟已經擺好的東西重疊多少面積（標籤之間至少留 4px）
+  const overlap = (b: Box, placed: Box[]) =>
+    placed.reduce(
+      (t, o) => t + Math.max(0, Math.min(b[2] + 4, o[2]) - Math.max(b[0] - 4, o[0])) * Math.max(0, Math.min(b[3] + 2, o[3]) - Math.max(b[1] - 2, o[1])),
+      0,
+    );
+  const candidates = labels.map((l) => {
     const half = ((52 + l.name.length * 16 + (l.tag ? 14 + l.tag.length * 12 : 0)) / 2) * k;
     const hh = 20 * k;
     const side = half + 10;
@@ -509,31 +539,101 @@ export default function Explore() {
       [side * 1.2, -50],
       [-side * 1.2, -50],
     ];
-    const box = ([dx, dy]: [number, number]): Box => {
+    return tries.map(([dx, dy]): Box => {
       const x = Math.max(half + 6, Math.min(W - half - 6, l.ax + dx));
       const y = Math.max(sat + hh + 6, Math.min(H - mapH - hh - 4, l.ay + dy));
       return [x - half, y - hh, x + half, y + hh];
-    };
-    // 跟已經擺好的東西重疊多少面積；都會重疊就挑重疊最少的
-    // 標籤之間至少留 4px
-    const overlap = (b: Box) =>
-      placed.reduce(
-        (t, o) => t + Math.max(0, Math.min(b[2] + 4, o[2]) - Math.max(b[0] - 4, o[0])) * Math.max(0, Math.min(b[3] + 2, o[3]) - Math.max(b[1] - 2, o[1])),
-        0,
-      );
-    const boxes = tries.map(box);
-    const best = boxes.find((b) => !overlap(b)) ?? boxes.reduce((a, b) => (overlap(b) < overlap(a) ? b : a));
-    placed.push(best);
-    l.x = (best[0] + best[2]) / 2;
-    l.y = (best[1] + best[3]) / 2;
+    });
+  });
+  // 依序擺：先試預設位置，碰到東西就換下一個；都會重疊就挑重疊最少的
+  const placeAll = (order: number[]) => {
+    const placed = [...fixed];
+    const out: Box[] = [];
+    let total = 0;
+    for (const i of order) {
+      const boxes = candidates[i];
+      const best = boxes.find((b) => !overlap(b, placed)) ?? boxes.reduce((a, b) => (overlap(b, placed) < overlap(a, placed) ? b : a));
+      total += overlap(best, placed);
+      placed.push(best);
+      out[i] = best;
+    }
+    return { out, total };
+  };
+  // 城市擠在一起時，換幾種擺放順序（原本的、由上到下、由下到上、反過來），挑重疊最少的
+  const idx = labels.map((_, i) => i);
+  const orders = [idx, [...idx].sort((a, b) => labels[a].ay - labels[b].ay), [...idx].sort((a, b) => labels[b].ay - labels[a].ay), [...idx].reverse()];
+  let layout = placeAll(orders[0]);
+  for (const o of orders.slice(1)) {
+    if (!layout.total) break;
+    const t = placeAll(o);
+    if (t.total < layout.total) layout = t;
   }
+  labels.forEach((l, i) => {
+    const b = layout.out[i];
+    l.x = (b[0] + b[2]) / 2;
+    l.y = (b[1] + b[3]) / 2;
+  });
+
+  // 城市頁：自己收藏的、大家收藏的（內建精選已經有的不重複列）
+  const isCurated = (p: { nameJa: string; nameZh: string; lat: number; lng: number }) =>
+    !!city?.spots.some((sp) => isSamePlace({ nameJa: sp.ja, nameZh: sp.zh, lat: sp.lat, lng: sp.lng }, p));
+  const myHere = useMemo(
+    () =>
+      city
+        ? spots.filter((s) => (s.status === 'must' || s.status === 'maybe') && cityOf(s)?.city.id === city.id && !isCurated(s))
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [city, spots],
+  );
+  const sharedHere = useMemo(
+    () =>
+      city
+        ? shared.filter((p) => {
+            const k = { nameJa: p.ja, nameZh: p.zh, lat: p.lat, lng: p.lng };
+            return cityOf(p)?.city.id === city.id && !isCurated(k) && !spots.some((s) => isSamePlace(s, k));
+          })
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [city, shared, spots],
+  );
+  const sharedCats = [...new Set(sharedHere.map((p) => p.cat))];
+  const sharedShown = allShared ? sharedHere.filter((p) => !catPick || p.cat === catPick) : sharedHere.slice(0, 4);
+
+  /** 自己清單裡的景點 → 打開介紹 */
+  const mineExtra = (s: Spot): Extra => {
+    const w = cityOf(s);
+    const pics = [s.photo, ...(s.gallery ?? [])].filter((p): p is Photo => !!p);
+    const { id: _id, createdAt: _c, status: _st, ...base } = s;
+    return { sp: spotToEx(s), city: w?.city ?? { name: s.city }, region: w?.region, pics, base };
+  };
+  /** 大家收藏的 → 打開介紹（收藏時連評價一起存） */
+  const sharedExtra = (p: SharedPlace): Extra => {
+    const w = cityOf(p);
+    const cityName = w?.city.name ?? p.zh;
+    const base = sharedToSpot(p, cityName);
+    return { sp: { ...spotToEx({ ...base, id: p.ja, createdAt: 0, status: 'unsorted' }), id: `sh-${p.ja}` }, city: w?.city ?? { name: cityName }, region: w?.region, pics: p.photo ? [p.photo] : [], base };
+  };
+  const pickHit = (h: Hit) => {
+    setSearching(false);
+    if (h.type === 'region') return open({ region: h.region.id });
+    if (h.type === 'city') return open({ region: h.region.id, city: h.city.id });
+    if (h.type === 'curated') {
+      open({ region: h.region.id, city: h.city.id });
+      return setDetail(h.sp.id);
+    }
+    const ex = h.type === 'mine' ? mineExtra(h.spot) : sharedExtra(h.place);
+    const w = cityOf(ex.sp);
+    if (w) open({ region: w.region.id, city: w.city.id });
+    setDetail(ex);
+  };
 
   const must = spots.filter((s) => s.status === 'must').length;
   const heroH = H - mapH + 28;
   const heroW = Math.min(290, W * 0.74);
 
   const hero = city ? pk(`c_${city.id}`, city.wiki, 960) : null;
-  const det = detail && city ? city.spots.find((s) => s.id === detail) : undefined;
+  const det = typeof detail === 'string' && city ? city.spots.find((s) => s.id === detail) : undefined;
+  const extra = detail && typeof detail === 'object' ? detail : null;
 
   return (
     <div className="explore" ref={stage} data-level={level} data-snap={canSnap ? snap : undefined}>
@@ -648,6 +748,10 @@ export default function Explore() {
           <ChevronLeft aria-hidden />
         </button>
       )}
+      <button className={`ex-find${level === 'japan' ? ' wide' : ''}`} aria-label="搜尋城市或景點" onClick={() => setSearching(true)}>
+        <Search aria-hidden />
+        {level === 'japan' && <span>搜尋</span>}
+      </button>
       {level === 'region' && region && (
         <div className="ex-place ex-fade" key={region.id}>
           <h1>{region.name}</h1>
@@ -848,6 +952,64 @@ export default function Explore() {
                   );
                 })}
               </ul>
+              {myHere.length > 0 && (
+                <div>
+                  <h3 className="ex-sub">
+                    你收藏的<span>從文章、搜尋加的</span>
+                  </h3>
+                  <div className="ex-mine">
+                    {myHere.map((s) => (
+                      <button key={s.id} className={`s-${s.status}`} onClick={() => setDetail(mineExtra(s))}>
+                        <Heart aria-hidden />
+                        {s.nameZh}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {sharedHere.length > 0 && (
+                <div>
+                  <h3 className="ex-sub">
+                    大家也去<span>一起用這個 App 的人收藏的</span>
+                  </h3>
+                  {allShared && sharedCats.length > 1 && (
+                    <div className="ex-cats" role="radiogroup" aria-label="類型">
+                      {[null, ...sharedCats].map((c) => (
+                        <button key={c ?? 'all'} role="radio" aria-checked={catPick === c} onClick={() => setCatPick(c)}>
+                          {c ?? '全部'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <ul className="ex-others">
+                    {sharedShown.map((p) => (
+                      <li key={p.ja}>
+                        <button className="ex-other" onClick={() => setDetail(sharedExtra(p))}>
+                          <b>{p.zh}</b>
+                          <small>
+                            {p.cat}・{p.count} 人收藏
+                          </small>
+                        </button>
+                        <button
+                          className="ex-heart"
+                          aria-label={`${p.zh} 加入必去`}
+                          onClick={() => {
+                            const ex = sharedExtra(p);
+                            setExplore(ex.sp, ex.city, ex.region, 'must', p.photo, ex.base);
+                          }}
+                        >
+                          <Heart aria-hidden />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {!allShared && sharedHere.length > 4 && (
+                    <button className="ex-more" onClick={() => setAllShared(true)}>
+                      看全部 {sharedHere.length} 個
+                    </button>
+                  )}
+                </div>
+              )}
               <p className="ex-credit">門票、時間是大約的參考，出發前請看官方最新公告。</p>
               <Credit text={credits([[`c_${city.id}`, city.wiki], ...city.spots.map((sp): [string, string] => [`s_${sp.id}`, sp.wiki ?? sp.ja])])} />
             </div>
@@ -882,6 +1044,18 @@ export default function Explore() {
           onClose={() => setDetail(null)}
         />
       )}
+      {extra && (
+        <SpotSheet
+          key={extra.sp.id}
+          sp={extra.sp}
+          city={extra.city}
+          region={extra.region}
+          pics={photosOn ? extra.pics : []}
+          base={extra.base}
+          onClose={() => setDetail(null)}
+        />
+      )}
+      {searching && <ExploreSearch onPick={pickHit} onClose={() => setSearching(false)} />}
     </div>
   );
 }
@@ -904,7 +1078,21 @@ const fileOf = (p: Photo) =>
     .replace(/ /g, '_');
 
 /** 景點介紹：照片、介紹、看點、資訊、小撇步，和加入必去／可去 */
-function SpotSheet({ sp, city, region, pics, onClose }: { sp: ExSpot; city: ExCity; region: ExRegion; pics: Photo[]; onClose: () => void }) {
+function SpotSheet({
+  sp,
+  city,
+  region,
+  pics,
+  base: given,
+  onClose,
+}: {
+  sp: ExSpot;
+  city: Pick<ExCity, 'name'>;
+  region?: ExRegion;
+  pics: Photo[];
+  base?: Base;
+  onClose: () => void;
+}) {
   const photo = pics[0] ?? null;
   const spots = useStore((s) => s.spots);
   const photosOn = useStore((s) => s.settings.photos);
@@ -912,12 +1100,12 @@ function SpotSheet({ sp, city, region, pics, onClose }: { sp: ExSpot; city: ExCi
   const [gallery, setGallery] = useState<Photo[] | undefined>(mine?.gallery);
   const base = useMemo(
     () => ({
-      ...toSpot(sp, city, photo),
+      ...(given ?? toSpot(sp, city, photo)),
       id: `ex-${sp.id}`,
       createdAt: 0,
       status: 'unsorted' as Status,
     }),
-    [sp, city, photo],
+    [sp, city, photo, given],
   );
   useEffect(() => {
     if (gallery?.length || !photosOn) return;
@@ -944,7 +1132,7 @@ function SpotSheet({ sp, city, region, pics, onClose }: { sp: ExSpot; city: ExCi
     gallery: [...pics, ...(gallery ?? []).filter((g) => !pics.some((p) => fileOf(p) === fileOf(g)))].slice(0, 12),
   };
   const pick = (st: Status | null) => {
-    setExplore(sp, city, region, st, photo);
+    setExplore(sp, city, region, st, photo, given);
     // 已經抓到的照片一起存起來，清單上不用再找一次
     const id = findMine(useStore.getState().spots, sp)?.id;
     if (id && s.gallery?.length && !findMine(useStore.getState().spots, sp)?.gallery?.length) useStore.getState().updateSpot(id, { gallery: s.gallery });

@@ -234,6 +234,40 @@ export async function suggestNearby(opts: {
   }));
 }
 
+const SearchOut = z.object({
+  spots: z.array(SpotOut),
+});
+
+/** 探索裡搜尋不到時，請 AI 找：具體地名就找那個地方；關鍵字（例如「山葵」「夜景」）就推薦幾個最值得去的 */
+export async function searchSpots(opts: {
+  apiKey: Auth;
+  model: string;
+  query: string;
+  known: Pick<Spot, 'nameZh' | 'nameJa'>[];
+  onUsage: OnUsage;
+}): Promise<ExtractedSpot[]> {
+  const known = opts.known.map((s) => s.nameJa).join('、') || '（無）';
+  const out = await runParsed(
+    opts.apiKey,
+    opts.model,
+    `你是熟悉日本的在地嚮導。使用者在旅行 App 裡搜尋日本的地點。
+- 搜尋的是具體地名（景點、店名、車站、商圈）：回傳那個地方（同名的有好幾個就都列出，最多 3 個），不要再附加其他推薦。
+- 搜尋的是關鍵字或主題（例如「山葵」「夜景」「抹茶甜點 京都」）：推薦 3~6 個最值得去、真實存在的具體地點。
+- 只回傳在日本、你確定存在的地點；不確定就不要列。完全找不到就回傳空陣列。
+- 不要重複使用者已經有的地點。
+說明一律使用繁體中文（台灣用語），quote 和 take 欄位寫一句推薦理由。highlights 要具體、讓人有畫面；tips、ticket 不確定就不要寫。座標請盡量精確。`,
+    `搜尋：${opts.query}\n\n使用者已經有的地點：${known}`,
+    betaZodOutputFormat(SearchOut),
+    undefined,
+    opts.onUsage,
+  );
+  return out.spots.map(({ quote, take, ...s }) => ({
+    ...s,
+    mentions: [{ articleId: 'ai-search', quote, take }],
+    source: 'search' as const,
+  }));
+}
+
 export function describeError(e: unknown): string {
   // 伺服器（server/proxy.mjs）自己的錯誤：密碼不對、額度用完、太頻繁
   const proxied = e instanceof Anthropic.APIError ? (e.error as { error?: { type?: string; message?: string } } | undefined)?.error : undefined;

@@ -191,6 +191,16 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
                 </button>
               )}
             </div>
+            <label className="check">
+              <input type="checkbox" checked={settings.share !== false} onChange={(e) => setSettings({ share: e.target.checked })} />
+              <span>
+                分享我收藏的地點
+                <br />
+                <small className="hint">
+                  標成必去、可去的地點會出現在其他人探索頁的「大家也去」，至少 2 個人收藏才會顯示，也不會顯示是誰收藏的。只送地點和 AI 寫的介紹，不送文章原句、旅行日期和筆記。關掉後你的清單會從伺服器上拿掉。
+                </small>
+              </span>
+            </label>
           </div>
         ) : (
           <p className="hint">

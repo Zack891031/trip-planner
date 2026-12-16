@@ -1,6 +1,6 @@
-import { useStore } from './store';
+import { isSamePlace, useStore } from './store';
 import { currentRoute, go, toast, useUI, withKey } from './ui';
-import { UNREADABLE, describeError, extractSpots, suggestNearby } from './ai';
+import { UNREADABLE, describeError, extractSpots, searchSpots, suggestNearby } from './ai';
 import { ReadError, needsScreenshot, prepareScreenshots, readViaJina } from './reader';
 import { twd } from './cost';
 import { currentAuth } from './server';
@@ -170,6 +170,36 @@ export function findNearby(opts: { around?: Spot[]; label?: string; done?: (adde
       toast(describeError(e), 'err');
     } finally {
       useUI.setState({ nearbyBusy: false });
+    }
+  });
+}
+
+/**
+ * 探索的搜尋找不到時請 AI 找：找到的地點加進清單（未分類的卡片），回傳這些景點給搜尋畫面顯示。
+ * 失敗時回傳 null（已經顯示錯誤訊息）。
+ */
+export function aiSearch(query: string, done: (found: Spot[] | null) => void) {
+  withKey(async () => {
+    let usd = 0;
+    try {
+      const out = await searchSpots({
+        apiKey: currentAuth(),
+        model: S().settings.model,
+        query,
+        known: S().spots,
+        onUsage: (u) => {
+          usd += u.usd;
+          S().addUsage({ ...u, kind: 'search', label: `搜尋「${query}」` });
+        },
+      });
+      S().mergeSpots(out);
+      const all = S().spots;
+      const found = out.map((o) => all.find((s) => isSamePlace(s, o))).filter((s): s is Spot => !!s);
+      toast(found.length ? `找到 ${found.length} 個地點，花費 ${twd(usd, S().settings.usdTwd)}` : `沒有找到符合的地點，花費 ${twd(usd, S().settings.usdTwd)}`);
+      done(found);
+    } catch (e) {
+      toast(describeError(e), 'err');
+      done(null);
     }
   });
 }

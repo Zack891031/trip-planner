@@ -44,8 +44,8 @@ export interface Spot {
   geoChecked?: boolean;
   mentions: Mention[];
   status: Status;
-  /** explore = 從「探索」地圖加入的內建景點 */
-  source: 'article' | 'nearby' | 'sample' | 'explore';
+  /** explore = 從「探索」地圖加入的內建景點；search = 在探索裡搜尋、請 AI 找到的 */
+  source: 'article' | 'nearby' | 'sample' | 'explore' | 'search';
   /** 周邊推薦：是哪個必去景點附近 */
   nearOf?: string;
   walkMinutes?: number;
@@ -166,6 +166,8 @@ export interface Settings {
   jpyTwd: number;
   /** 從維基百科抓景點照片（會把景點名稱送到 wikipedia.org） */
   photos: boolean;
+  /** 架在自己伺服器上時：把必去、可去的地點分享給一起用的人（只有地點，不含文章原句、日期、筆記）；預設開 */
+  share?: boolean;
 }
 
 export const STATUS_LABEL: Record<Status, string> = {

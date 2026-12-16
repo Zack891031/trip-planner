@@ -67,7 +67,7 @@ export function Highlights({ s }: { s: Spot }) {
 /** 網友怎麼說：每篇文章作者的評價，附上原句 */
 export function Quotes({ s, articles }: { s: Spot; articles: Article[] }) {
   const title = (id: string) =>
-    id === 'ai-nearby' ? 'AI 周邊推薦' : id === 'sample' ? '示範資料' : (articles.find((a) => a.id === id)?.title ?? '已刪除的文章');
+    id === 'ai-nearby' ? 'AI 周邊推薦' : id === 'ai-search' ? 'AI 搜尋' : id === 'shared' ? '一起用的人' : id === 'sample' ? '示範資料' : (articles.find((a) => a.id === id)?.title ?? '已刪除的文章');
   const list = s.mentions.filter((m) => m.take || m.quote);
   if (!list.length) return null;
   return (
@@ -119,5 +119,5 @@ export function MapActions({ s }: { s: Spot }) {
 }
 
 export function mentionCount(s: Spot) {
-  return s.mentions.filter((m) => m.articleId !== 'ai-nearby' && m.articleId !== 'sample').length;
+  return s.mentions.filter((m) => m.articleId !== 'ai-nearby' && m.articleId !== 'ai-search' && m.articleId !== 'shared' && m.articleId !== 'sample').length;
 }

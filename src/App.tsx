@@ -12,6 +12,7 @@ import { Today } from './views/Today';
 import { tripDayIndex } from './plan/today';
 import { loadRail } from './plan/rail';
 import { detectServer } from './server';
+import { useShareSync } from './shared';
 import { TripSheet } from './components/TripSheet';
 import { KeySheet } from './components/KeySheet';
 import { STATUS_LABEL, type Status } from './types';
@@ -70,6 +71,8 @@ export default function App() {
   const { toast: toastMsg, keyOpen, tripSheet } = useUI();
   // 鐵路網在背景載入；載入後整個畫面重算一次交通時間（rail 變了，App 和底下的畫面都會重新算）
   useUI((s) => s.rail);
+  // 架在自己伺服器上：必去、可去的地點分享給一起用的人（設定裡可以關）
+  useShareSync();
   useEffect(() => {
     loadRail().then((ok) => ok && useUI.setState((s) => ({ rail: s.rail + 1 })));
     detectServer();

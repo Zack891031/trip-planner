@@ -19,7 +19,7 @@ export interface Usage {
 export interface UsageEntry {
   id: string;
   at: number;
-  kind: 'extract' | 'nearby';
+  kind: 'extract' | 'nearby' | 'search';
   /** 實際回答的模型 */
   model: string;
   input: number;

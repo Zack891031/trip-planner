@@ -1032,6 +1032,56 @@ button.ex-heart.maybe { background: #fbefd2; border-color: #ecd49a; color: #c790
 .ex-cta button { width: 100%; min-height: 50px; border: 0; background: var(--olive, #5f7a3a); color: #fff; font-weight: 700; letter-spacing: .05em; }
 .ex-cta button svg { width: 18px; height: 18px; }
 
+/* 搜尋鍵：日本全圖在右上角，其他層在返回鍵旁邊 */
+button.ex-find { position: absolute; left: 70px; top: calc(env(safe-area-inset-top) + 16px); width: 46px; height: 46px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid #d6cfbd; background: var(--ex-paper); color: var(--ex-ink); box-shadow: 0 2px 8px #2f455014; z-index: 3; }
+button.ex-find svg { width: 20px; height: 20px; }
+button.ex-find.wide { left: auto; right: 16px; width: auto; padding: 0 16px 0 13px; gap: 6px; border-radius: 999px; font-weight: 700; }
+.explore[data-snap='full'] button.ex-find { display: none; }
+/* 城市頁：你收藏的、大家也去 */
+.ex-mine { display: flex; flex-wrap: wrap; gap: 6px; }
+.ex-mine button { min-height: 36px; padding: 4px 12px 4px 10px; gap: 5px; border-radius: 999px; border: 1px solid #ebc1ad; background: #f9e4da; color: var(--ex-clay-d); font-size: 14px; font-weight: 700; white-space: normal; text-align: start; }
+.ex-mine button.s-maybe { border-color: #ecd49a; background: #fbefd2; color: #8a6414; }
+.ex-mine svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
+.ex-others { list-style: none; margin: 0; padding: 0; border-top: 1px solid #ece6d8; }
+.ex-others li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #ece6d8; padding: 4px 0; }
+button.ex-other { flex: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; border: 0; background: none; padding: 8px 0; min-height: 44px; color: var(--ex-ink); text-align: start; white-space: normal; font-weight: 400; }
+.ex-other b { font: 700 15px/1.35 var(--serif); }
+.ex-other small { flex: none; font-size: 12px; color: var(--ex-sub); }
+.ex-others .ex-heart { width: 40px; height: 40px; }
+button.ex-more { margin-top: 8px; min-height: 40px; font-size: 14px; border-color: #d6cfbd; background: #fffdf8; color: var(--ex-ink); }
+.ex-cats { display: flex; gap: 6px; overflow-x: auto; margin: 0 -20px 8px; padding: 0 20px; scrollbar-width: none; }
+.ex-cats::-webkit-scrollbar { display: none; }
+.ex-cats button { flex: none; min-height: 34px; padding: 2px 12px; font-size: 13px; border-radius: 999px; border-color: #d6cfbd; background: var(--ex-paper); color: var(--ex-ink); }
+.ex-cats button[aria-checked='true'] { background: var(--ex-ink); border-color: var(--ex-ink); color: var(--ex-paper); }
+
+/* 搜尋（整頁） */
+.ex-search { --ex-paper: #fbf9f3; --ex-ink: #2f4550; --ex-sub: #5a6b71; --ex-teal: #4d6f7a; --ex-clay-d: #a84a28;
+  position: fixed; inset: 0; z-index: 1400; background: var(--ex-paper); color: var(--ex-ink); color-scheme: light; display: flex; flex-direction: column; animation: ex-in .2s ease both; }
+.ex-search-bar { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 12px) 12px 10px 16px; border-bottom: 1px solid #ece6d8; }
+.ex-search-bar label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 6px 0 14px; border-radius: 999px; border: 1px solid #d6cfbd; background: #fff; }
+.ex-search-bar label > svg { width: 18px; height: 18px; color: var(--ex-sub); flex: none; }
+.ex-search-bar input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; min-height: 44px; font-size: 16px; color: var(--ex-ink); outline: none; box-shadow: none; }
+.ex-search-bar input::-webkit-search-cancel-button { display: none; }
+button.ex-search-clear { width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; border: 0; background: #ece6d8; color: var(--ex-ink); flex: none; }
+button.ex-search-clear svg { width: 16px; height: 16px; }
+button.ex-search-cancel { border: 0; background: none; padding: 0 6px; min-height: 44px; color: var(--ex-teal); font-weight: 700; }
+.ex-search-body { flex: 1; overflow-y: auto; padding: 8px 16px calc(env(safe-area-inset-bottom) + 24px); overscroll-behavior: contain; }
+.ex-search-hint { color: var(--ex-sub); font-size: 14px; padding: 16px 4px; line-height: 1.7; }
+.ex-search-group { margin-top: 14px; }
+.ex-search-group h3 { font-size: 13px; font-weight: 700; color: var(--ex-sub); margin: 0 4px 4px; }
+.ex-search-group ul { list-style: none; margin: 0; padding: 0; }
+button.ex-search-row { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 8px 4px; min-height: 52px; border: 0; border-bottom: 1px solid #f0ebdf; border-radius: 0; background: none; color: var(--ex-ink); text-align: start; white-space: normal; font-weight: 400; }
+.ex-search-row > span:last-child { display: grid; gap: 1px; min-width: 0; }
+.ex-search-row b { font: 700 16px/1.35 var(--serif); }
+.ex-search-row small { font-size: 13px; color: var(--ex-sub); line-height: 1.45; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+.ex-search-ic { width: 36px; height: 36px; flex: none; border-radius: 50%; background: #f1ece0; display: grid; place-items: center; color: var(--ex-ink); }
+.ex-search-ic svg { width: 18px; height: 18px; }
+.ex-search-ai { margin-top: 20px; display: grid; gap: 8px; justify-items: start; padding: 14px; border: 1px dashed #cfc7b2; border-radius: 16px; }
+.ex-search-ai p { font-size: 14px; color: var(--ex-sub); }
+.ex-search-ai button { min-height: 44px; gap: 6px; border-color: #d6cfbd; background: #fffdf8; color: var(--ex-ink); font-weight: 700; white-space: normal; text-align: start; }
+.ex-search-ai button svg { width: 18px; height: 18px; color: var(--ex-clay-d); flex: none; }
+.ex-search-ai small { font-size: 12px; color: var(--ex-sub); line-height: 1.6; }
+
 /* 景點介紹（從下方滑上來） */
 .ex-detail-wrap { position: fixed; inset: 0; z-index: 1500; background: #1f2d3366; display: flex; align-items: flex-end; justify-content: center; animation: ex-in .25s ease both; color-scheme: light;
   --plate: #fbf9f3; --ink: #2f4550; --sub: #5a6b71; --rule: #e6dfcf; --wash: #f2ece0; --sora: #3f7480; --rail: #4d6f7a; --warn: #a84a28; --clay: #a84a28; }
