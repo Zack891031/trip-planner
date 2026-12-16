@@ -104,7 +104,7 @@ const csave = () => {
   }
 };
 const cflight = new Map<string, Promise<void>>();
-const BAD = /map|logo|sign|diagram|plan|karte|地図|看板|poster|ticket|panorama/i;
+const BAD = /map|logo|sign|diagram|plan|karte|地図|看板|poster|ticket|panorama|\bbus\b|taxi|police|school|town ?office|station building|interchange|\bIC\b|バス|タクシー/i;
 
 interface CommonsHit {
   title: string;

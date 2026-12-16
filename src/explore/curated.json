@@ -215,5 +215,171 @@
    "by": "VKaeru",
    "lic": "CC BY-SA 3.0"
   }
+ ],
+ "c_sapporo": [
+  {
+   "p": "8/8e/Japan_Sapporo_Mt.Moiwa_0049.jpg",
+   "by": "Ermell",
+   "lic": "CC BY-SA 4.0"
+  },
+  {
+   "p": "3/3e/131103_Hokkaido_University_Botanical_Gardens_Sapporo_Hokkaido_Japan39o.jpg",
+   "by": "663highland",
+   "lic": "CC BY 2.5"
+  }
+ ],
+ "s_moiwa": [
+  {
+   "p": "8/8e/Japan_Sapporo_Mt.Moiwa_0049.jpg",
+   "by": "Ermell",
+   "lic": "CC BY-SA 4.0"
+  },
+  {
+   "p": "2/27/Japan_Sapporo_Mt.Moiwa_0052.jpg",
+   "by": "Ermell",
+   "lic": "CC BY-SA 4.0"
+  }
+ ],
+ "c_otaru": [
+  {
+   "p": "4/4f/Otaru_Canal_HDR1.jpg",
+   "by": "Tan Wei Liang Byorn",
+   "lic": "CC BY-SA 4.0"
+  },
+  {
+   "p": "7/7e/Hokkaido_Otaru-unga.jpg",
+   "by": "爵士迷 at Chinese Wikipedia",
+   "lic": "Public domain"
+  },
+  {
+   "p": "7/7a/Otaru_canal.jpg",
+   "by": "欅 (Keyaki)",
+   "lic": "CC BY-SA 3.0"
+  }
+ ],
+ "s_unga": [
+  {
+   "p": "9/97/Otaru_Canal_HDR2.jpg",
+   "by": "Tan Wei Liang Byorn",
+   "lic": "CC BY-SA 4.0"
+  },
+  {
+   "p": "6/62/Otaru_Canal_Dusk_in_summer.jpg",
+   "by": "Sho Horiuchi",
+   "lic": "CC BY-SA 3.0"
+  },
+  {
+   "p": "6/6b/OtaruCanalPromenade.jpg",
+   "by": "Markus Leupold-Löwenthal",
+   "lic": "CC BY-SA 3.0"
+  }
+ ],
+ "c_hakodate": [
+  {
+   "p": "1/1a/Cityscapes_of_Hakodate_Hokkaido_pref_Japan02n.jpg",
+   "by": "663highland",
+   "lic": "CC BY 2.5"
+  },
+  {
+   "p": "5/52/View_from_Mount_Hakodate_Japan01o.jpg",
+   "by": "663highland",
+   "lic": "CC BY 2.5"
+  }
+ ],
+ "s_motomachi": [
+  {
+   "p": "1/1a/Cityscapes_of_Hakodate_Hokkaido_pref_Japan02n.jpg",
+   "by": "663highland",
+   "lic": "CC BY 2.5"
+  },
+  {
+   "p": "d/db/St_Johns_Church_Hakodate_Hokkaido_Japan01n.jpg",
+   "by": "663highland",
+   "lic": "CC BY 2.5"
+  }
+ ],
+ "s_goryokaku": [
+  {
+   "p": "f/fa/Hakodate_Gory%C5%8Dkaku_Park_Sakura_May_2016_5.jpg",
+   "by": "Alexander Klink",
+   "lic": "CC BY 4.0"
+  },
+  {
+   "p": "e/e3/Hakodate_Magistrates_Office_Building_May_2016_2.jpg",
+   "by": "Alexander Klink",
+   "lic": "CC BY 4.0"
+  }
+ ],
+ "s_hakodateyama": [
+  {
+   "p": "5/52/View_from_Mount_Hakodate_Japan01o.jpg",
+   "by": "663highland",
+   "lic": "CC BY 2.5"
+  }
+ ],
+ "c_sendai": [
+  {
+   "p": "9/94/Miyagi-Landscape_of_cherry_blossoms_and_Matsushima_Bay-xl.jpg",
+   "by": "Makoto_Lab",
+   "lic": "CC BY 4.0"
+  },
+  {
+   "p": "e/e9/Matsushima_miyagi_z.JPG",
+   "by": "Chensiyuan",
+   "lic": "CC BY-SA 4.0"
+  },
+  {
+   "p": "f/ff/211030_Saigyo_Modoshi_no_Matsu_Park_Matsushima_Miyagi_pref_Japan01n.jpg",
+   "by": "663highland",
+   "lic": "CC BY-SA 4.0"
+  }
+ ],
+ "s_matsushima": [
+  {
+   "p": "f/ff/211030_Saigyo_Modoshi_no_Matsu_Park_Matsushima_Miyagi_pref_Japan01n.jpg",
+   "by": "663highland",
+   "lic": "CC BY-SA 4.0"
+  },
+  {
+   "p": "e/e9/Matsushima_miyagi_z.JPG",
+   "by": "Chensiyuan",
+   "lic": "CC BY-SA 4.0"
+  }
+ ],
+ "c_furano": [
+  {
+   "p": "4/48/Furano_Town_-_panoramio.jpg",
+   "by": "pakku",
+   "lic": "CC BY 3.0"
+  }
+ ],
+ "c_tokyo": [
+  {
+   "p": "6/6d/Tokyo_Tower%2C_Minato_City.jpg",
+   "by": "David Kernan",
+   "lic": "CC BY 4.0"
+  },
+  {
+   "p": "3/35/Minato_City%2C_Tokyo%2C_Japan.jpg",
+   "by": "David Kernan",
+   "lic": "CC BY 4.0"
+  }
+ ],
+ "c_yokohama": [
+  {
+   "p": "d/d2/070203_MM21%26FUJI.jpg",
+   "by": "名古屋太郎",
+   "lic": "CC BY-SA 3.0"
+  },
+  {
+   "p": "3/38/20250105_Minato_Mirai_21_%28Landmark_Tower%2C_Queen%27s_Square_Yokohama%2C_Cosmo_Clock_21%29_080219.jpg",
+   "by": "Matthide127",
+   "lic": "CC0"
+  },
+  {
+   "p": "c/c1/MinatoMirai21.jpg",
+   "by": "DeepSkyBlue",
+   "lic": "CC BY-SA 3.0"
+  }
  ]
 }
