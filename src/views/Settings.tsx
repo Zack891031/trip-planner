@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, Eye, EyeOff, FileUp, Settings2, Trash2 } from 'lucide-react';
+import { Download, Eye, EyeOff, FileUp, Settings2, Smartphone, Trash2 } from 'lucide-react';
+import { isStandalone, where } from '../install';
 import { openTrip, useUI } from '../ui';
 import { checkPassword } from '../server';
 import { useStore } from '../store';
@@ -57,8 +58,21 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
     }
   };
 
+  // 手機瀏覽器裡（還沒加到主畫面）才顯示
+  const [canInstall] = useState(() => !isStandalone() && where() !== 'desktop');
+
   return (
     <section className="view settings">
+      {canInstall && (
+        <div className="panel">
+          <h2>加到主畫面</h2>
+          <p className="hint">從主畫面的圖示打開，就像一般 App：全螢幕、沒有網址列。</p>
+          <button className="small" onClick={() => useUI.setState({ installOpen: true })}>
+            <Smartphone aria-hidden />
+            怎麼加入主畫面
+          </button>
+        </div>
+      )}
       <div className="panel">
         <h2>AI 花費</h2>
         <div className="fare">

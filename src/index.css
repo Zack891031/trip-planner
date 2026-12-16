@@ -1113,3 +1113,11 @@ button.ex-close { position: absolute; right: 12px; top: 12px; z-index: 3; width:
 details.ex-credit summary { cursor: pointer; list-style: none; display: inline-flex; min-height: 32px; align-items: center; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #c9c2b0; }
 details.ex-credit summary::-webkit-details-marker { display: none; }
 details.ex-credit[open] summary { margin-bottom: 2px; }
+
+/* 加入主畫面的教學 */
+.install-steps { gap: 12px; }
+.install-steps li { line-height: 1.9; }
+.install-steps small { display: block; color: var(--sub); font-size: 13px; line-height: 1.6; }
+.key-ic { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; margin: 0 2px; border-radius: 8px; border: 1px solid var(--rule); background: var(--wash); font-size: 14px; line-height: 1.6; vertical-align: 1px; white-space: nowrap; }
+.key-ic svg { width: 15px; height: 15px; color: var(--sub); }
+.install-sheet .wide svg { width: 18px; height: 18px; }

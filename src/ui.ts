@@ -31,6 +31,10 @@ interface UI {
   server: boolean;
   /** 伺服器上的身分和這個月的用量 */
   me: { name: string; usedUsd: number; limitUsd: number | null; month: string } | null;
+  /** 加入主畫面的教學 */
+  installOpen: boolean;
+  /** Android 可以直接安裝時加一，讓教學換成「安裝」按鈕 */
+  installTick: number;
 }
 
 export const useUI = create<UI>()(() => ({
@@ -44,6 +48,8 @@ export const useUI = create<UI>()(() => ({
   rail: 0,
   server: false,
   me: null,
+  installOpen: false,
+  installTick: 0,
 }));
 
 let timer = 0;
