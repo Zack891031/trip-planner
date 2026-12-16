@@ -153,7 +153,9 @@ function Where() {
         </div>
         <label>
           出發日期
-          <input type="date" value={trip.startDate} onChange={(e) => setTrip({ startDate: e.target.value })} />
+          <span className="date-box" data-empty={!trip.startDate || undefined}>
+            <input type="date" value={trip.startDate} onChange={(e) => setTrip({ startDate: e.target.value })} />
+          </span>
           <small className="hint">還沒決定可以空著。有日期才能檢查公休日。</small>
         </label>
       </div>
