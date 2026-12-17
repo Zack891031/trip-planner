@@ -16,6 +16,7 @@ import { useShareSync } from './shared';
 import { TripSheet } from './components/TripSheet';
 import { KeySheet } from './components/KeySheet';
 import { InstallSheet } from './components/InstallSheet';
+import { Tour } from './components/Tour';
 import { STATUS_LABEL, type Status } from './types';
 import { findUrl } from './reader';
 import { importLink } from './importer';
@@ -69,7 +70,7 @@ export default function App() {
   const [route, go] = useHashRoute(ROUTES, firstRoute());
   const { spots, trip, usage, settings, plan } = useStore();
   const planChanges = useStore((s) => s.plan?.changes?.length ?? 0);
-  const { toast: toastMsg, keyOpen, tripSheet, installOpen } = useUI();
+  const { toast: toastMsg, keyOpen, tripSheet, installOpen, tourStep } = useUI();
   // 鐵路網在背景載入；載入後整個畫面重算一次交通時間（rail 變了，App 和底下的畫面都會重新算）
   useUI((s) => s.rail);
   // 架在自己伺服器上：必去、可去的地點分享給一起用的人（設定裡可以關）
@@ -196,7 +197,8 @@ export default function App() {
       )}
       {keyOpen && <KeySheet />}
       {tripSheet && <TripSheet mode={tripSheet} />}
-      {installOpen && !keyOpen && !tripSheet && <InstallSheet />}
+      {installOpen && !keyOpen && !tripSheet && tourStep === null && <InstallSheet />}
+      {tourStep !== null && <Tour />}
     </div>
   );
 }

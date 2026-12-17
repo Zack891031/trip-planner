@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, Eye, EyeOff, FileUp, Settings2, Smartphone, Trash2 } from 'lucide-react';
+import { Download, Eye, EyeOff, FileUp, GraduationCap, Settings2, Smartphone, Trash2 } from 'lucide-react';
+import { startTour } from '../tour';
 import { isStandalone, where } from '../install';
 import { openTrip, useUI } from '../ui';
 import { checkPassword } from '../server';
@@ -149,6 +150,15 @@ export function Settings({ toast }: { toast: (t: string, k?: 'ok' | 'err') => vo
               </button>
             ))}
         </div>
+      </div>
+
+      <div className="panel">
+        <h2>使用教學</h2>
+        <p className="hint">一步步帶你看探索、收集、景點和行程怎麼用，大約一分鐘。</p>
+        <button className="small" onClick={startTour}>
+          <GraduationCap aria-hidden />
+          再看一次使用教學
+        </button>
       </div>
 
       <div className="panel">

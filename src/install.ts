@@ -77,9 +77,9 @@ export function setupInstall() {
   if (isStandalone() || where() === 'desktop' || snoozed()) return;
   let tries = 0;
   const show = () => {
-    const { keyOpen, tripSheet, installOpen } = useUI.getState();
+    const { keyOpen, tripSheet, installOpen, tourStep } = useUI.getState();
     // 其他視窗開著、或畫面上還有別的對話框：晚一點再試
-    if (keyOpen || tripSheet || installOpen || document.querySelector('dialog[open]')) {
+    if (keyOpen || tripSheet || installOpen || tourStep !== null || document.querySelector('dialog[open]')) {
       if (++tries < 40) setTimeout(show, 1500);
       return;
     }

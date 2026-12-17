@@ -35,6 +35,8 @@ interface UI {
   installOpen: boolean;
   /** Android 可以直接安裝時加一，讓教學換成「安裝」按鈕 */
   installTick: number;
+  /** 使用教學進行到第幾步；null = 沒在看 */
+  tourStep: number | null;
 }
 
 export const useUI = create<UI>()(() => ({
@@ -50,6 +52,7 @@ export const useUI = create<UI>()(() => ({
   me: null,
   installOpen: false,
   installTick: 0,
+  tourStep: null,
 }));
 
 let timer = 0;
